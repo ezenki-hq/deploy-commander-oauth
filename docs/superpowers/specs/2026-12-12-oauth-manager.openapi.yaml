@@ -1,0 +1,427 @@
+openapi: 3.1.1
+info:
+  title: Deploy Commander OAuth Manager
+  version: 1.0.0
+  description: Separate manager, signed extension, and Corvo callback listeners.
+paths:
+  /healthz:
+    servers:
+      - url: http://oauth-manager.internal:8080
+    get:
+      operationId: managerReadiness
+      responses:
+        "204": { description: Ready }
+        "503": { description: Unavailable }
+  /api/v1/oauth/config:
+    servers:
+      - url: http://oauth-manager.internal:8080
+    get:
+      operationId: getManagerOAuthConfig
+      security:
+        - ManagerBearer: []
+      responses:
+        "200":
+          description: Installed callback origin and path
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [callback_base_url]
+                properties:
+                  callback_base_url: { $ref: "#/components/schemas/HttpsURL" }
+        "401": { $ref: "#/components/responses/APIError" }
+        "503": { $ref: "#/components/responses/APIError" }
+  /api/v1/oauth/authorizations:
+    servers:
+      - url: http://oauth-manager.internal:8080
+    get:
+      operationId: listManagerAuthorizations
+      security:
+        - ManagerBearer: []
+      parameters:
+        - name: limit
+          in: query
+          schema: { $ref: "#/components/schemas/PageLimit" }
+        - name: cursor
+          in: query
+          schema: { $ref: "#/components/schemas/Cursor" }
+      responses:
+        "200":
+          description: Current user's authorizations across their calling managers
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthorizationPage" }
+        "400": { $ref: "#/components/responses/APIError" }
+        "401": { $ref: "#/components/responses/APIError" }
+        "503": { $ref: "#/components/responses/APIError" }
+  /api/v1/oauth/authorizations/{authorization_id}:
+    servers:
+      - url: http://oauth-manager.internal:8080
+    delete:
+      operationId: removeManagerAuthorization
+      security:
+        - ManagerBearer: []
+      parameters:
+        - name: authorization_id
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/UUID" }
+      responses:
+        "200":
+          description: Local authorization removed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RemovalResult" }
+        "400": { $ref: "#/components/responses/APIError" }
+        "401": { $ref: "#/components/responses/APIError" }
+        "404": { $ref: "#/components/responses/APIError" }
+        "503": { $ref: "#/components/responses/APIError" }
+  /commander/extensions/oauth:
+    servers:
+      - url: http://oauth-manager.internal:8082
+    post:
+      operationId: callOAuthExtension
+      security:
+        - CommanderSignature: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ExtensionEnvelope" }
+      responses:
+        "200":
+          description: Response shape corresponds to the requested operation.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/AuthorizationStart"
+                  - $ref: "#/components/schemas/AccessToken"
+                  - $ref: "#/components/schemas/AuthorizationStatus"
+                  - $ref: "#/components/schemas/AuthorizationPage"
+                  - $ref: "#/components/schemas/CancellationResult"
+                  - $ref: "#/components/schemas/RemovalResult"
+        "400": { $ref: "#/components/responses/APIError" }
+        "401": { $ref: "#/components/responses/APIError" }
+        "403": { $ref: "#/components/responses/APIError" }
+        "404": { $ref: "#/components/responses/APIError" }
+        "409": { $ref: "#/components/responses/APIError" }
+        "410": { $ref: "#/components/responses/APIError" }
+        "413": { $ref: "#/components/responses/APIError" }
+        "415": { $ref: "#/components/responses/APIError" }
+        "500": { $ref: "#/components/responses/APIError" }
+        "503": { $ref: "#/components/responses/APIError" }
+  /oauth/callback:
+    servers:
+      - url: https://oauth.example.com
+    get:
+      operationId: callbackReadiness
+      responses:
+        "204":
+          description: Callback listener ready
+          headers:
+            X-OAuth-Manager-ID:
+              schema: { $ref: "#/components/schemas/UUID" }
+        "503": { description: Unavailable }
+  /oauth/callback/start/{launch_token}:
+    servers:
+      - url: https://oauth.example.com
+    get:
+      operationId: startOAuthBrowserFlow
+      parameters:
+        - name: launch_token
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/OpaqueBrowserValue" }
+      responses:
+        "200":
+          description: Browser binding and provider authorization link
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+          content:
+            text/html:
+              schema: { type: string }
+        "404": { $ref: "#/components/responses/BrowserError" }
+        "410": { $ref: "#/components/responses/BrowserError" }
+  /oauth/callback/return/{binding}:
+    servers:
+      - url: https://oauth.example.com
+    get:
+      operationId: finishOAuthBrowserFlow
+      description: Supply exactly one of code or error, and the browser cookie set during launch.
+      parameters:
+        - name: binding
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^v1-[A-Za-z0-9_-]{43}$"
+        - name: state
+          in: query
+          required: true
+          schema: { $ref: "#/components/schemas/OpaqueBrowserValue" }
+        - name: code
+          in: query
+          schema: { type: string, minLength: 1 }
+        - name: error
+          in: query
+          schema: { type: string, minLength: 1 }
+        - name: iss
+          in: query
+          schema: { $ref: "#/components/schemas/HttpsURL" }
+      responses:
+        "303":
+          description: Return to the exact approved browser destination.
+          headers:
+            Location:
+              schema: { $ref: "#/components/schemas/HttpsURL" }
+        "400": { $ref: "#/components/responses/BrowserError" }
+        "410": { $ref: "#/components/responses/BrowserError" }
+        "502": { $ref: "#/components/responses/BrowserError" }
+components:
+  securitySchemes:
+    ManagerBearer:
+      type: http
+      scheme: bearer
+      description: Human-bound OAuth Manager token issued by Deploy Commander.
+    CommanderSignature:
+      type: apiKey
+      in: header
+      name: X-Commander-Extension-Signature
+      description: sha256= followed by the hex HMAC-SHA256 of the exact request bytes.
+  responses:
+    APIError:
+      description: Safe JSON error. The behavioral API specification maps codes to each operation.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    BrowserError:
+      description: Generic OAuth browser error.
+      content:
+        text/html:
+          schema: { type: string }
+  schemas:
+    UUID: { type: string, format: uuid }
+    Timestamp: { type: string, format: date-time }
+    NullableTimestamp: { type: [string, "null"], format: date-time }
+    HttpsURL: { type: string, format: uri, pattern: "^https://" }
+    OpaqueBrowserValue: { type: string, pattern: "^[A-Za-z0-9_-]{43}$" }
+    TokenName:
+      type: string
+      minLength: 1
+      maxLength: 128
+      description: At most 128 UTF-8 bytes. No control characters or surrounding whitespace.
+    Scopes:
+      type: array
+      items: { type: string, minLength: 1 }
+    Cursor: { type: string, minLength: 1, maxLength: 1024 }
+    PageLimit: { type: integer, minimum: 1, maximum: 100, default: 50 }
+    ExtensionEnvelope:
+      type: object
+      required:
+        [
+          extension_manager_id,
+          calling_manager_id,
+          user,
+          metadata,
+          request_id,
+          issued_at,
+        ]
+      properties:
+        extension_manager_id: { $ref: "#/components/schemas/UUID" }
+        calling_manager_id: { $ref: "#/components/schemas/UUID" }
+        user:
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [id]
+              properties:
+                id: { type: string, minLength: 1, maxLength: 255 }
+        metadata:
+          oneOf:
+            - $ref: "#/components/schemas/AuthorizationInput"
+            - $ref: "#/components/schemas/TokenByNameInput"
+            - $ref: "#/components/schemas/ListTokensInput"
+            - $ref: "#/components/schemas/CancelAuthorizationInput"
+        request_id: { $ref: "#/components/schemas/UUID" }
+        issued_at: { $ref: "#/components/schemas/Timestamp" }
+    AuthorizationInput:
+      type: object
+      additionalProperties: false
+      required:
+        - operation
+        - token_name
+        - client_id
+        - authorization_url
+        - token_url
+        - client_authentication_method
+        - return_url
+      properties:
+        operation: { const: get_authorization_url }
+        token_name: { $ref: "#/components/schemas/TokenName" }
+        client_id: { type: string, minLength: 1, maxLength: 1024 }
+        client_secret:
+          { type: string, minLength: 1, maxLength: 4096, writeOnly: true }
+        authorization_url: { $ref: "#/components/schemas/HttpsURL" }
+        token_url: { $ref: "#/components/schemas/HttpsURL" }
+        revocation_url: { $ref: "#/components/schemas/HttpsURL" }
+        issuer: { $ref: "#/components/schemas/HttpsURL" }
+        scopes: { $ref: "#/components/schemas/Scopes", default: [] }
+        authorization_parameters:
+          type: object
+          additionalProperties: { type: string }
+          default: {}
+        client_authentication_method:
+          enum: [client_secret_basic, client_secret_post, none]
+        return_url: { $ref: "#/components/schemas/HttpsURL" }
+        automatic_refresh: { type: boolean, default: false }
+      if:
+        properties:
+          client_authentication_method: { const: none }
+      then:
+        properties:
+          client_secret: false
+      else:
+        required: [client_secret]
+    TokenByNameInput:
+      type: object
+      additionalProperties: false
+      required: [operation, token_name]
+      properties:
+        operation: { enum: [get_token, get_token_status, remove_token] }
+        token_name: { $ref: "#/components/schemas/TokenName" }
+    ListTokensInput:
+      type: object
+      additionalProperties: false
+      required: [operation]
+      properties:
+        operation: { const: list_tokens }
+        limit: { $ref: "#/components/schemas/PageLimit" }
+        cursor: { $ref: "#/components/schemas/Cursor" }
+    CancelAuthorizationInput:
+      type: object
+      additionalProperties: false
+      required: [operation, authorization_id]
+      properties:
+        operation: { const: cancel_authorization }
+        authorization_id: { $ref: "#/components/schemas/UUID" }
+    AuthorizationStart:
+      type: object
+      additionalProperties: false
+      required: [authorization_id, authorization_url, callback_url, expires_at]
+      properties:
+        authorization_id: { $ref: "#/components/schemas/UUID" }
+        authorization_url: { $ref: "#/components/schemas/HttpsURL" }
+        callback_url: { $ref: "#/components/schemas/HttpsURL" }
+        expires_at: { $ref: "#/components/schemas/Timestamp" }
+    AccessToken:
+      type: object
+      additionalProperties: false
+      required: [access_token, token_type, granted_scopes, expires_at]
+      properties:
+        access_token: { type: string, minLength: 1 }
+        token_type: { type: string, minLength: 1 }
+        granted_scopes: { $ref: "#/components/schemas/Scopes" }
+        expires_at: { $ref: "#/components/schemas/NullableTimestamp" }
+    AuthorizationStatus:
+      type: object
+      additionalProperties: false
+      required:
+        - authorization_id
+        - calling_manager_id
+        - token_name
+        - status
+        - token_type
+        - granted_scopes
+        - expires_at
+        - automatic_refresh
+        - next_refresh_at
+        - last_refresh_at
+        - last_refresh_error
+        - callback_url
+        - created_at
+        - updated_at
+      properties:
+        authorization_id: { $ref: "#/components/schemas/UUID" }
+        calling_manager_id: { $ref: "#/components/schemas/UUID" }
+        token_name: { $ref: "#/components/schemas/TokenName" }
+        status: { enum: [authorized, expired, reauthorization_required] }
+        token_type: { type: string, minLength: 1 }
+        granted_scopes: { $ref: "#/components/schemas/Scopes" }
+        expires_at: { $ref: "#/components/schemas/NullableTimestamp" }
+        automatic_refresh: { type: boolean }
+        next_refresh_at: { $ref: "#/components/schemas/NullableTimestamp" }
+        last_refresh_at: { $ref: "#/components/schemas/NullableTimestamp" }
+        last_refresh_error:
+          enum:
+            [
+              null,
+              network_error,
+              rate_limited,
+              provider_unavailable,
+              invalid_grant,
+              invalid_client,
+              invalid_response,
+              missing_refresh_token,
+            ]
+        callback_url: { $ref: "#/components/schemas/HttpsURL" }
+        created_at: { $ref: "#/components/schemas/Timestamp" }
+        updated_at: { $ref: "#/components/schemas/Timestamp" }
+    AuthorizationPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items: { $ref: "#/components/schemas/AuthorizationStatus" }
+        next_cursor:
+          oneOf:
+            - $ref: "#/components/schemas/Cursor"
+            - type: "null"
+    CancellationResult:
+      type: object
+      additionalProperties: false
+      required: [cancelled]
+      properties:
+        cancelled: { const: true }
+    RemovalResult:
+      type: object
+      additionalProperties: false
+      required: [removed, pending_authorization_cancelled, revocation]
+      properties:
+        removed: { type: boolean }
+        pending_authorization_cancelled: { type: boolean }
+        revocation:
+          { enum: [revoked, unsupported, unavailable, not_applicable] }
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message]
+          properties:
+            code:
+              enum:
+                [
+                  invalid_request,
+                  unauthenticated,
+                  human_identity_required,
+                  not_found,
+                  request_replayed,
+                  authorization_not_pending,
+                  reauthorization_required,
+                  authorization_expired,
+                  payload_too_large,
+                  unsupported_media_type,
+                  internal_error,
+                  unavailable,
+                  refresh_retryable,
+                ]
+            message: { type: string, minLength: 1 }
