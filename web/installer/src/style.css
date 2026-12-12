@@ -1,0 +1,4 @@
+@import "tailwindcss";
+@import "@ezenki/deploy-commander-manager-sdk-react/styles.css";
+@import "@ezenki/deploy-commander-connection-block-react/styles.css";
+@import "@ezenki/corvo-connection-react/styles.css";

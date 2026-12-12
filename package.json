@@ -1,0 +1,21 @@
+{
+  "name": "deploy-commander-oauth-manager",
+  "private": true,
+  "workspaces": [
+    "web/installer",
+    "web/manager"
+  ],
+  "scripts": {
+    "format": "prettier --write \"web/**/*.{ts,tsx,css,json,html}\" \"tests/**/*.{mjs,json}\" \"package.json\" \"web/**/package.json\" \"docs/superpowers/specs/*.yaml\"",
+    "format:check": "prettier --check \"web/**/*.{ts,tsx,css,json,html}\" \"tests/**/*.{mjs,json}\" \"package.json\" \"web/**/package.json\" \"docs/superpowers/specs/*.yaml\"",
+    "test:contract": "node --test tests/contract.test.mjs",
+    "test:format": "node --test tests/format.test.mjs",
+    "test": "npm run test:contract && npm run test:format",
+    "validate:openapi": "redocly lint --extends minimal docs/superpowers/specs/2026-12-12-oauth-manager.openapi.yaml"
+  },
+  "devDependencies": {
+    "@redocly/cli": "1.34.5",
+    "prettier": "3.6.2",
+    "yaml": "2.8.1"
+  }
+}

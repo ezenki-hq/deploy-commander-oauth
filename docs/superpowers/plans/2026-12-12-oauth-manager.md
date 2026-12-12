@@ -28,9 +28,9 @@ Build a provider-agnostic OAuth Manager for Deploy Commander with Corvo serving 
 
 **Files** `package.json`, `package-lock.json`, `prettier.config.mjs`, `.prettierignore`, workspace manifests for `web/installer` and `web/manager`, and `README.md`.
 
-- [ ] Set up npm workspaces for the independent installer and manager apps. Use compatible React, TypeScript, Vite, Tailwind and Deploy Commander packages. Build the manager app into server-embeddable assets and maintain a separate installer artifact for Deploy Commander publishing.
-- [ ] Add a pinned Prettier development dependency with `format` and `format:check` scripts over the authored frontend files, workspace manifests, and the OpenAPI contract. Ignore generated build output and vendor trees. Document `npm ci`, `npm run format`, and `npm run format:check`.
-- [ ] Validate the OpenAPI document as OpenAPI 3.1, including local references and the separation of path servers. Add contract fixtures for successful initiation, errors, a scoped list, and authenticated manager deletion. Confirm an intentionally unformatted test input fails `format:check` and that the intended files pass after formatting. Commit the verified workspace and tooling.
+- [x] Set up npm workspaces for the independent installer and manager apps. Use compatible React, TypeScript, Vite, Tailwind and Deploy Commander packages. Build the manager app into server-embeddable assets and maintain a separate installer artifact for Deploy Commander publishing.
+- [x] Add a pinned Prettier development dependency with `format` and `format:check` scripts over the authored frontend files, workspace manifests, and the OpenAPI contract. Ignore generated build output and vendor trees. Document `npm ci`, `npm run format`, and `npm run format:check`.
+- [x] Validate the OpenAPI document as OpenAPI 3.1, including local references and the separation of path servers. Add contract fixtures for successful initiation, errors, a scoped list, and authenticated manager deletion. Confirm an intentionally unformatted test input fails `format:check` and that the intended files pass after formatting. Commit the verified workspace and tooling.
 
 ## Task 2 — PostgreSQL and shared schema
 

@@ -1,0 +1,21 @@
+{
+  "items": [
+    {
+      "authorization_id": "8d4f97cc-fc54-4dba-92bf-1686fad23b45",
+      "calling_manager_id": "30dbdb23-57f8-4cc2-8e1e-28835df3d4a3",
+      "token_name": "github",
+      "status": "authorized",
+      "token_type": "Bearer",
+      "granted_scopes": ["repo"],
+      "expires_at": null,
+      "automatic_refresh": true,
+      "next_refresh_at": "2026-12-12T17:40:00Z",
+      "last_refresh_at": null,
+      "last_refresh_error": null,
+      "callback_url": "https://oauth.invalid/oauth/callback/return/v1-OB2uHqNw7nD0QG0yZwbT7n7hrY44q0oTEddpPlw-_DE",
+      "created_at": "2026-12-12T17:30:00Z",
+      "updated_at": "2026-12-12T17:30:00Z"
+    }
+  ],
+  "next_cursor": null
+}
