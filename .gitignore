@@ -5,3 +5,4 @@ web/installer/.env
 internal/httpserver/assets/
 coverage/
 deploy-commander-oauth.oci.tar
+deploy-commander-oauth-recurring.oci.tar

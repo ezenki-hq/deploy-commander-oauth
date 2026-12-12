@@ -2,16 +2,18 @@
 set -eu
 
 SCRIPT_DIR=$(CDPATH= cd "$(dirname "$0")" && pwd)
-IMAGE=ezenki/deploy-commander-oauth:latest
+SERVER_IMAGE=ezenki/deploy-commander-oauth:latest
+RECURRING_IMAGE=ezenki/deploy-commander-oauth-recurring:latest
 PLATFORMS=linux/amd64,linux/arm64
-ARCHIVE="$SCRIPT_DIR/deploy-commander-oauth.oci.tar"
+SERVER_ARCHIVE="$SCRIPT_DIR/deploy-commander-oauth.oci.tar"
+RECURRING_ARCHIVE="$SCRIPT_DIR/deploy-commander-oauth-recurring.oci.tar"
 
 case ${1-} in
   "")
-    OUTPUT="type=oci,dest=$ARCHIVE"
+    MODE=archive
     ;;
   --push)
-    OUTPUT=push
+    MODE=push
     ;;
   *)
     printf 'Usage: %s [--push]\n' "$0" >&2
@@ -33,8 +35,21 @@ else
   fi
 fi
 
-if [ "$OUTPUT" = push ]; then
-  docker buildx build --builder "$BUILDER" --platform "$PLATFORMS" --tag "$IMAGE" --push "$SCRIPT_DIR"
+build_image() {
+  TARGET=$1
+  IMAGE=$2
+  ARCHIVE=$3
+  if [ "$MODE" = push ]; then
+    docker buildx build --builder "$BUILDER" --target "$TARGET" --platform "$PLATFORMS" --tag "$IMAGE" --push "$SCRIPT_DIR"
+  else
+    docker buildx build --builder "$BUILDER" --target "$TARGET" --platform "$PLATFORMS" --tag "$IMAGE" --output "type=oci,dest=$ARCHIVE" "$SCRIPT_DIR"
+  fi
+}
+
+if [ "$MODE" = push ]; then
+  build_image recurring "$RECURRING_IMAGE" "$RECURRING_ARCHIVE"
+  build_image server "$SERVER_IMAGE" "$SERVER_ARCHIVE"
 else
-  docker buildx build --builder "$BUILDER" --platform "$PLATFORMS" --tag "$IMAGE" --output "$OUTPUT" "$SCRIPT_DIR"
+  build_image server "$SERVER_IMAGE" "$SERVER_ARCHIVE"
+  build_image recurring "$RECURRING_IMAGE" "$RECURRING_ARCHIVE"
 fi

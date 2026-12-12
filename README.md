@@ -40,9 +40,10 @@ The default configuration publishes the interface to the local manager named
 Docker. To publish to a manager with a different name, use another config file
 with `-- --config <path>`.
 
-Publishing uploads the installer interface. The fullstack OAuth Manager image
-must also be available as `ezenki/deploy-commander-oauth:latest` when the
-installer runs.
+Publishing uploads the installer interface. Both OAuth Manager images must be
+available when the installer runs: `ezenki/deploy-commander-oauth:latest` for
+the server and embedded manager UI, and
+`ezenki/deploy-commander-oauth-recurring:latest` for the recurring scheduler.
 
 ## Contract validation
 
@@ -54,7 +55,7 @@ npm run validate:openapi
 
 ## Deploy the applications
 
-Build and publish the fullstack manager image with:
+Build both manager images and publish both images with:
 
 ```sh
 ./build-image.sh
@@ -62,22 +63,29 @@ Build and publish the fullstack manager image with:
 ```
 
 By default, the script builds `linux/amd64` and `linux/arm64` variants into
-`deploy-commander-oauth.oci.tar`. Inspect the image index in the archive with:
+`deploy-commander-oauth.oci.tar` and
+`deploy-commander-oauth-recurring.oci.tar`. Inspect each image index with:
 
 ```sh
 tar -xOf deploy-commander-oauth.oci.tar index.json
+tar -xOf deploy-commander-oauth-recurring.oci.tar index.json
 ```
 
-The `--push` option publishes both variants under
-`ezenki/deploy-commander-oauth:latest`. Inspect the published platforms with:
+The `--push` option publishes the recurring scheduler image first, followed by
+the server image, with both images containing both variants. Inspect the
+published platforms with:
 
 ```sh
 docker buildx imagetools inspect ezenki/deploy-commander-oauth:latest
+docker buildx imagetools inspect ezenki/deploy-commander-oauth-recurring:latest
 ```
 
 You can choose an existing Buildx builder with `BUILDX_BUILDER`. The script
 creates and reuses `oauth-manager-multiplatform` by default. The Manager SDK's
 `startRun` helper selects `ezenki/deploy-commander-runner:latest` for the runner.
+The installer runs the database migration once before starting the server and
+recurring services, each from its respective image. Publish the two images and
+the updated installer interface as one coordinated release.
 
 The server listens on three private container ports: manager UI and APIs on
 8080, OAuth callbacks on 8081, and the signed extension bridge on 8082. The

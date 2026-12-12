@@ -5,6 +5,7 @@ import { DEFAULT_CALLBACK_PORT, CALLBACK_HOST, verifyCorvoRoute } from "./corvo"
 // The release publishes the server artifact at this fixed image location. It is
 // deliberately an implementation constant, not an installer setting.
 export const APPLICATION_IMAGE = "ezenki/deploy-commander-oauth:latest";
+export const RECURRING_IMAGE = "ezenki/deploy-commander-oauth-recurring:latest";
 export const MANAGER_PORT = 8080;
 export const EXTENSION_PORT = 8082;
 export const POSTGRES_PORT = 5432;
@@ -198,6 +199,7 @@ export async function buildDeployRun(
       },
       "oauth-migrate": {
         image: APPLICATION_IMAGE,
+        role: "runner",
         command: ["/oauth-server", "migrate"],
         depends_on: ["postgres"],
         environment: { DATABASE_URL: databaseURL },
@@ -260,7 +262,7 @@ export async function buildDeployRun(
         ],
       },
       "oauth-recurring": {
-        image: APPLICATION_IMAGE,
+        image: RECURRING_IMAGE,
         command: ["/oauth-recurring"],
         depends_on: ["oauth-migrate"],
         environment: {

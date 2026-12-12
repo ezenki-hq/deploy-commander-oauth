@@ -394,6 +394,10 @@ test("deployment plan pins the three listener ports, one default queue, secret b
     services: Record<
       string,
       {
+        image: string;
+        command?: string[];
+        role?: string;
+        depends_on?: string[];
         environment?: Record<string, string>;
         volumes?: Array<{ name: string }>;
         save_secrets?: unknown[];
@@ -402,6 +406,22 @@ test("deployment plan pins the three listener ports, one default queue, secret b
     service_commands: Array<{ command: string[] }>;
     redirect: { redirect: string };
   };
+  assert.equal(
+    metadata.services["oauth-secret-bootstrap"].image,
+    "ezenki/deploy-commander-oauth:latest",
+  );
+  assert.equal(metadata.services["oauth-migrate"].image, "ezenki/deploy-commander-oauth:latest");
+  assert.equal(metadata.services["oauth-server"].image, "ezenki/deploy-commander-oauth:latest");
+  assert.equal(
+    metadata.services["oauth-recurring"].image,
+    "ezenki/deploy-commander-oauth-recurring:latest",
+  );
+  assert.equal(metadata.services["oauth-migrate"].role, "runner");
+  assert.deepEqual(metadata.services["oauth-migrate"].depends_on, ["postgres"]);
+  assert.deepEqual(metadata.services["oauth-server"].command, ["/oauth-server", "serve"]);
+  assert.deepEqual(metadata.services["oauth-recurring"].command, ["/oauth-recurring"]);
+  assert.deepEqual(metadata.services["oauth-server"].depends_on, ["oauth-migrate"]);
+  assert.deepEqual(metadata.services["oauth-recurring"].depends_on, ["oauth-migrate"]);
   assert.equal(metadata.services["oauth-server"].environment?.OAUTH_MANAGER_PORT, "8180");
   assert.equal(metadata.services["oauth-server"].environment?.OAUTH_EXTENSION_PORT, "8282");
   assert.equal(metadata.services["oauth-server"].environment?.OAUTH_CALLBACK_PORT, "8181");
