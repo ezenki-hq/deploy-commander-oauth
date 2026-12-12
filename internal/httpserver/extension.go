@@ -49,6 +49,8 @@ func (h *ExtensionHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 403, "human_identity_required", "A verified human identity is required")
 		} else if errors.Is(err, commander.ErrReplayed) {
 			writeError(w, 409, "request_replayed", "Request was already processed")
+		} else if errors.Is(err, commander.ErrReplayUnavailable) {
+			writeError(w, 503, "unavailable", "The OAuth service is unavailable")
 		} else {
 			writeError(w, 401, "unauthenticated", "Request authentication failed")
 		}
@@ -57,6 +59,7 @@ func (h *ExtensionHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	identity := oauthmanager.Identity{UserID: env.User.ID, CallingManagerID: env.CallingManagerID}
 	response, status, err := h.dispatch(r.Context(), identity, env.Metadata)
 	if err != nil {
+		originalStatus := status
 		status = 400
 		response = errorDTO{"invalid_request", "Request is invalid"}
 		if errors.Is(err, oauthmanager.ErrNotFound) {
@@ -68,7 +71,15 @@ func (h *ExtensionHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		} else if errors.Is(err, oauthmanager.ErrAlreadyHandled) {
 			status = 409
 			response = errorDTO{"authorization_not_pending", "Authorization is no longer pending"}
-		} else if status == 503 {
+		} else if errors.Is(err, oauthmanager.ErrReauthorizationRequired) {
+			status = 409
+			response = errorDTO{"reauthorization_required", "Authorization requires the user to reconnect"}
+		} else if errors.Is(err, oauthmanager.ErrRefreshRetryable) {
+			status = 503
+			w.Header().Set("Retry-After", "60")
+			response = errorDTO{"refresh_retryable", "The provider is temporarily unavailable"}
+		} else if originalStatus == 503 {
+			status = 503
 			response = errorDTO{"unavailable", "The OAuth service is unavailable"}
 		}
 	}

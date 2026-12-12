@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/ezenki-hq/deploy-commander-oauth/internal/commander"
 	"github.com/ezenki-hq/deploy-commander-oauth/internal/httpserver"
+	"github.com/ezenki-hq/deploy-commander-oauth/internal/jobs"
 	oauthmanager "github.com/ezenki-hq/deploy-commander-oauth/internal/oauth"
 	"github.com/ezenki-hq/deploy-commander-oauth/internal/secure"
 	"github.com/google/uuid"
@@ -96,6 +97,15 @@ func serve(store *storage.Store) error {
 		}
 	}
 	service := &oauthmanager.AuthorizationService{Store: store, EncryptionKey: encKey, PublicOrigin: origin, AllowedReturnURLs: allowed, StateTTL: ttl}
+	workerClient, err := jobs.NewWorkerClient(store.Pool(), service)
+	if err != nil {
+		return err
+	}
+	workerCtx, stopWorkers := context.WithCancel(context.Background())
+	defer stopWorkers()
+	if err = jobs.StartWorker(workerCtx, workerClient); err != nil {
+		return err
+	}
 	extension := &httpserver.ExtensionHandler{Auth: service, Verification: commander.Config{SigningKey: []byte(os.Getenv("COMMANDER_EXTENSION_SIGNING_KEY")), ExtensionManagerID: managerID, Replay: store}}
 	public := &httpserver.PublicHandler{Service: service, ManagerID: managerID.String()}
 	managerMux, extensionMux, publicMux, err := httpserver.NewRouters(ports, httpserver.Handlers{Manager: http.NotFoundHandler(), Extension: extension, Public: public})
@@ -121,6 +131,8 @@ func serve(store *storage.Store) error {
 	}
 	shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	stopWorkers()
+	_ = workerClient.Stop(shutdown)
 	for _, server := range servers {
 		_ = server.Shutdown(shutdown)
 	}

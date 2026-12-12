@@ -55,6 +55,7 @@ type AuthorizationService struct {
 	StateTTL          time.Duration
 	Now               func() time.Time
 	ExchangeProvider  func(context.Context, ProviderConfig, string, string, string) (*oauth2.Token, error)
+	RefreshProvider   func(context.Context, ProviderConfig, *oauth2.Token) (*oauth2.Token, error)
 }
 
 var ErrNotFound = errors.New("not found")

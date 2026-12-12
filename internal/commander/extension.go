@@ -20,6 +20,7 @@ const MaxExtensionBody = 1 << 20
 var ErrReplayed = errors.New("extension request replayed")
 var ErrInvalidExtension = errors.New("invalid extension request")
 var ErrHumanIdentityRequired = errors.New("verified human identity required")
+var ErrReplayUnavailable = errors.New("replay protection unavailable")
 
 type ReplayClaimer interface {
 	ClaimExtensionRequest(context.Context, uuid.UUID, time.Time, time.Time) error
@@ -82,7 +83,14 @@ func VerifyExtension(ctx context.Context, raw []byte, signature string, cfg Conf
 		return nil, ErrInvalidExtension
 	}
 	if err := cfg.Replay.ClaimExtensionRequest(ctx, env.RequestID, now, now.Add(2*time.Minute)); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrReplayed, err)
+		if errors.Is(err, ErrReplayed) {
+			return nil, ErrReplayed
+		}
+		var sqlErr interface{ SQLState() string }
+		if errors.As(err, &sqlErr) && sqlErr.SQLState() == "23505" {
+			return nil, ErrReplayed
+		}
+		return nil, fmt.Errorf("%w", ErrReplayUnavailable)
 	}
 	if env.User.ID == "" || len(env.User.ID) > 255 || !utf8.ValidString(env.User.ID) || strings.ContainsRune(env.User.ID, 0) {
 		return nil, ErrHumanIdentityRequired
