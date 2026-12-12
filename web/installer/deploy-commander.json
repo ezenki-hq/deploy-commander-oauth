@@ -1,0 +1,5 @@
+{
+  "name": "Oauth Manager",
+  "kind": "deployment",
+  "buildDirectory": "dist"
+}

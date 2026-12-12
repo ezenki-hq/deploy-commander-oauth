@@ -25,6 +25,25 @@ The installer publishes its own `web/installer/dist` files. The installed
 manager build writes assets into `internal/httpserver/assets` for embedding in
 the Go server.
 
+Publish the installer interface to Deploy Commander after building it:
+
+```sh
+npm run build --workspace @deploy-commander/oauth-manager-installer
+npm run publish:manager --workspace @deploy-commander/oauth-manager-installer
+```
+
+The default configuration publishes the interface to the local manager named
+`oauth-manager`. On the first publish, Deploy Commander creates it as a
+`deployment` manager. Set `COMMANDER_URL`, `COMMANDER_USERNAME`, and
+`COMMANDER_PASSWORD` in the environment, or put those values in
+`web/installer/.env` for local use. The `.env` file is ignored by Git and
+Docker. To publish to a manager with a different name, use another config file
+with `-- --config <path>`.
+
+Publishing uploads the installer interface. The fullstack OAuth Manager image
+must also be available as `ezenki/deploy-commander-oauth:latest` when the
+installer runs.
+
 ## Contract validation
 
 Validate the HTTP API contract with:
@@ -35,20 +54,17 @@ npm run validate:openapi
 
 ## Deploy the applications
 
-Build the release image after the installed manager interface has written its
-assets into `internal/httpserver/assets`:
+Build and publish the fullstack manager image with:
 
 ```sh
-npm ci
-npm run build --workspace @deploy-commander/oauth-manager-interface
-docker build -t ezenki/deploy-commander-oauth-manager:<release> .
+./build-image.sh
+docker push ezenki/deploy-commander-oauth:latest
 ```
 
-Publish the release image as `ezenki/deploy-commander-oauth-manager:latest`
-for the current installer constant, or update that constant as part of a
-coordinated release. The installer does not ask operators to choose either the
-application image or Deploy Commander runner image. The Manager SDK's `startRun`
-helper selects `ezenki/deploy-commander-runner:latest`.
+The script builds the server, recurring process, and embedded installed
+interface into the local image. Push the image to the registry before running
+the installer. The Manager SDK's `startRun` helper selects
+`ezenki/deploy-commander-runner:latest` for the runner.
 
 The server listens on three private container ports: manager UI and APIs on
 8080, OAuth callbacks on 8081, and the signed extension bridge on 8082. The

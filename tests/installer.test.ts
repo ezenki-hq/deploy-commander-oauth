@@ -202,7 +202,7 @@ test("Commander connection registers the extension on its own configurable port"
 });
 
 test("installer defaults are private-port constants and enforce port and URL policy", () => {
-  assert.equal(APPLICATION_IMAGE, "ezenki/deploy-commander-oauth-manager:latest");
+  assert.equal(APPLICATION_IMAGE, "ezenki/deploy-commander-oauth:latest");
   assert.equal(MANAGER_PORT, 8080);
   assert.equal(EXTENSION_PORT, 8082);
   const settings = {
