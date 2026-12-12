@@ -3,8 +3,10 @@ package storage
 import (
 	"context"
 	"database/sql"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"time"
 
 	entsql "entgo.io/ent/dialect/sql"
@@ -55,6 +57,7 @@ var _ = stdlib.GetDefaultDriver
 
 func (s *Store) Close()              { _ = s.client.Close(); s.pool.Close() }
 func (s *Store) Client() *ent.Client { return s.client }
+func (s *Store) Pool() *pgxpool.Pool { return s.pool }
 func (s *Store) Migrate(ctx context.Context) error {
 	conn, err := s.pool.Acquire(ctx)
 	if err != nil {
@@ -134,6 +137,16 @@ func IsUniqueViolation(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }
 func advisoryIdentity(ctx context.Context, tx pgx.Tx, id Identity) error {
-	_, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", id.UserID+"\x00"+id.CallingManagerID.String()+"\x00"+id.TokenName)
+	hash := fnv.New64a()
+	write := func(b []byte) {
+		var n [4]byte
+		binary.BigEndian.PutUint32(n[:], uint32(len(b)))
+		_, _ = hash.Write(n[:])
+		_, _ = hash.Write(b)
+	}
+	write([]byte(id.UserID))
+	write(id.CallingManagerID[:])
+	write([]byte(id.TokenName))
+	_, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", int64(hash.Sum64()))
 	return err
 }

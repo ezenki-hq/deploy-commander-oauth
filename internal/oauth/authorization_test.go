@@ -1,0 +1,141 @@
+package oauth
+
+import (
+	"context"
+	"encoding/base64"
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ezenki-hq/deploy-commander-oauth/internal/storage"
+	"github.com/google/uuid"
+	"golang.org/x/oauth2"
+)
+
+func TestAuthorizationFlowAndCancellationPreserveExistingToken(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("TEST_DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	store, err := storage.Open(ctx, storage.Config{DatabaseURL: dsn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err = store.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	key := make([]byte, 32)
+	for i := range key {
+		key[i] = byte(i + 1)
+	}
+	identity := Identity{UserID: "flow-user-" + uuid.NewString(), CallingManagerID: uuid.New(), TokenName: "provider"}
+	service := &AuthorizationService{Store: store, EncryptionKey: key, PublicOrigin: "https://oauth.example.test", AllowedReturnURLs: []string{"https://consumer.example.test/complete"}, StateTTL: 15 * time.Minute, ExchangeProvider: func(_ context.Context, _ ProviderConfig, redirect, code, verifier string) (*oauth2.Token, error) {
+		if redirect == "" || code != "code" || verifier == "" {
+			t.Fatalf("exchange inputs redirect=%q code=%q verifier=%q", redirect, code, verifier)
+		}
+		return &oauth2.Token{AccessToken: "access-secret", RefreshToken: "refresh-secret", TokenType: "Bearer", Expiry: time.Now().Add(time.Hour)}, nil
+	}}
+	in := AuthorizationInput{TokenName: identity.TokenName, ClientID: "client", ClientSecret: "secret", AuthorizationURL: "https://provider.example.test/authorize", TokenURL: "https://provider.example.test/token", Scopes: []string{"read"}, ClientAuthenticationMethod: ClientSecretBasic, ReturnURL: "https://consumer.example.test/complete", AutomaticRefresh: true}
+	oldID := uuid.New()
+	if err = store.CreateAuthorizedToken(ctx, identity, storage.TokenFixture{AuthorizationID: oldID, AccessCiphertext: []byte("old-cipher"), RefreshCiphertext: []byte("old-refresh"), RefreshConfigCiphertext: []byte("old-config"), CallbackURL: "https://oauth.example.test/old"}); err != nil {
+		t.Fatal(err)
+	}
+	stableID, _ := store.Token(ctx, identity)
+	start, err := service.Initiate(ctx, identity, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	launch := start.AuthorizationURL[strings.LastIndex(start.AuthorizationURL, "/")+1:]
+	providerURL, cookieName, cookieValue, err := service.Start(ctx, launch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider, err := url.Parse(providerURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := provider.Query().Get("state")
+	binding := start.CallbackURL[strings.LastIndex(start.CallbackURL, "/")+1:]
+	returnURL, err := service.Callback(ctx, binding, state, cookieValue, "code", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if returnURL != in.ReturnURL {
+		t.Fatalf("return URL=%q", returnURL)
+	}
+	rowID, err := store.Token(ctx, identity)
+	if err != nil || rowID != stableID {
+		t.Fatalf("token row changed: id=%s want=%s err=%v", rowID, stableID, err)
+	}
+	var authID uuid.UUID
+	var access, refresh []byte
+	var callback string
+	var next *time.Time
+	if err = store.Pool().QueryRow(ctx, `SELECT authorization_id,access_ciphertext,refresh_ciphertext,callback_url,next_refresh_at FROM oauth_tokens WHERE id=$1`, rowID).Scan(&authID, &access, &refresh, &callback, &next); err != nil {
+		t.Fatal(err)
+	}
+	if authID != start.AuthorizationID || callback != start.CallbackURL || next == nil {
+		t.Fatalf("authorization finalization mismatch: %s %s %v", authID, callback, next)
+	}
+	if _, err = service.Callback(ctx, binding, state, cookieValue, "code", "", ""); err == nil {
+		t.Fatal("accepted replayed callback")
+	}
+	if strings.Contains(string(access), "access-secret") || strings.Contains(string(refresh), "refresh-secret") {
+		t.Fatal("OAuth credentials stored in plaintext")
+	}
+	// A new cancelled attempt must preserve this just-authorized generation.
+	second, err := service.Initiate(ctx, identity, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.CallbackURL != start.CallbackURL {
+		t.Fatal("callback URL changed between attempts for the same provider configuration")
+	}
+	secondLaunch := second.AuthorizationURL[strings.LastIndex(second.AuthorizationURL, "/")+1:]
+	secondProvider, _, secondCookie, err := service.Start(ctx, secondLaunch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = service.CancelOwned(ctx, Identity{UserID: identity.UserID, CallingManagerID: identity.CallingManagerID}, second.AuthorizationID); err != nil {
+		t.Fatal(err)
+	}
+	if err = service.CancelOwned(ctx, Identity{UserID: identity.UserID, CallingManagerID: identity.CallingManagerID}, second.AuthorizationID); err != nil {
+		t.Fatalf("repeat cancellation should be idempotent: %v", err)
+	}
+	secondAuth, _ := url.Parse(secondProvider)
+	if _, err = service.Callback(ctx, second.CallbackURL[strings.LastIndex(second.CallbackURL, "/")+1:], secondAuth.Query().Get("state"), secondCookie, "code", "", ""); err != ErrAlreadyHandled {
+		t.Fatalf("late callback after cancel error=%v", err)
+	}
+	after, _ := store.Token(ctx, identity)
+	if after != stableID {
+		t.Fatal("cancellation removed the current token")
+	}
+	third, err := service.Initiate(ctx, identity, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	thirdLaunch := third.AuthorizationURL[strings.LastIndex(third.AuthorizationURL, "/")+1:]
+	thirdProvider, thirdCookieName, thirdCookie, err := service.Start(ctx, thirdLaunch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	thirdURL, _ := url.Parse(thirdProvider)
+	thirdState := thirdURL.Query().Get("state")
+	thirdBinding := third.CallbackURL[strings.LastIndex(third.CallbackURL, "/")+1:]
+	if _, err = service.Callback(ctx, thirdBinding, thirdState, thirdCookie, "", "access_denied", ""); err != nil {
+		t.Fatal(err)
+	}
+	after, _ = store.Token(ctx, identity)
+	if after != stableID {
+		t.Fatal("provider denial removed the existing token")
+	}
+	_ = thirdCookieName
+	_ = cookieName
+	if _, err = base64.RawURLEncoding.DecodeString(launch); err != nil {
+		t.Fatal(err)
+	}
+}

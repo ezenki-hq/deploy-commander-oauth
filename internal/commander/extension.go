@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 )
@@ -83,7 +84,7 @@ func VerifyExtension(ctx context.Context, raw []byte, signature string, cfg Conf
 	if err := cfg.Replay.ClaimExtensionRequest(ctx, env.RequestID, now, now.Add(2*time.Minute)); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrReplayed, err)
 	}
-	if strings.TrimSpace(env.User.ID) == "" {
+	if env.User.ID == "" || len(env.User.ID) > 255 || !utf8.ValidString(env.User.ID) || strings.ContainsRune(env.User.ID, 0) {
 		return nil, ErrHumanIdentityRequired
 	}
 	return &env, nil

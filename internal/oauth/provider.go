@@ -109,6 +109,17 @@ func parseHTTPS(raw string) (*url.URL, error) {
 	return u, nil
 }
 
+func ValidatePublicOrigin(raw string) error {
+	u, err := parseHTTPS(raw)
+	if err != nil {
+		return err
+	}
+	if u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+		return errors.New("public origin must be an HTTPS origin")
+	}
+	return nil
+}
+
 func AuthCodeURL(c ProviderConfig, redirect, state, verifier string) (string, error) {
 	if err := ValidateProviderConfig(c); err != nil {
 		return "", err
