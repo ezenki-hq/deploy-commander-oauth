@@ -17,6 +17,10 @@ type PublicHandler struct {
 func (h *PublicHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
+	if r.Method != http.MethodGet {
+		http.NotFound(w, r)
+		return
+	}
 	if r.URL.Path == "/oauth/callback" {
 		if h.Service == nil {
 			http.Error(w, "not ready", 503)

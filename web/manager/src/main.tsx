@@ -1,18 +1,44 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
+import {
+  createWire,
+  RPC,
+  Caller,
+  type RPCCall,
+  type RPCResponse,
+} from "@ezenki/deploy-commander-installer-interface";
 import "./style.css";
+import { App } from "./App";
 
-function Manager() {
-  return (
-    <main className="mx-auto max-w-4xl p-8">
-      <h1 className="text-2xl font-semibold">OAuth authorizations</h1>
-      <p className="mt-3 text-slate-600">Open this manager inside Deploy Commander.</p>
-    </main>
+async function start() {
+  const wire = createWire(
+    async (call: RPCCall): Promise<RPCResponse> => ({
+      ok: false,
+      error: { message: `Unsupported interface request: ${call.request}` },
+    }),
   );
+  try {
+    const caller = RPC.SetupRPCCaller(wire);
+    const managerId = await caller.getManager();
+    const tokenManager = await Caller.generateTokenManager(caller);
+    createRoot(document.getElementById("root")!).render(
+      <App wire={wire} managerId={managerId} tokenManager={tokenManager} />,
+    );
+  } catch {
+    wire.end();
+    createRoot(document.getElementById("root")!).render(
+      <main className="mx-auto max-w-3xl p-8">
+        Open OAuth Manager inside Deploy Commander to manage authorizations.
+      </main>,
+    );
+  }
 }
-
-createRoot(document.getElementById("root")!).render(
-  <React.StrictMode>
-    <Manager />
-  </React.StrictMode>,
-);
+if (window.parent === window) {
+  createRoot(document.getElementById("root")!).render(
+    <main className="mx-auto max-w-3xl p-8">
+      Open OAuth Manager inside Deploy Commander to manage authorizations.
+    </main>,
+  );
+} else {
+  void start();
+}

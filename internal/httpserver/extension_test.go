@@ -18,18 +18,51 @@ import (
 
 type fakeTokens struct{ got oauth.Identity }
 
-func (f *fakeTokens) GetToken(_ context.Context, id oauth.Identity, _ string) (any, error) {
+func (f *fakeTokens) GetToken(_ context.Context, id oauth.Identity, name string) (any, error) {
 	f.got = id
+	f.got.TokenName = name
 	return map[string]any{"access_token": "access"}, nil
 }
-func (f *fakeTokens) GetTokenStatus(context.Context, oauth.Identity, string) (any, error) {
-	return nil, nil
+func (f *fakeTokens) GetTokenStatus(_ context.Context, id oauth.Identity, name string) (any, error) {
+	f.got = id
+	f.got.TokenName = name
+	return map[string]any{"token_name": name, "status": "authorized"}, nil
 }
-func (f *fakeTokens) ListTokens(context.Context, oauth.Identity, int, string) (any, error) {
-	return nil, nil
+func (f *fakeTokens) ListTokens(_ context.Context, id oauth.Identity, _ int, _ string) (any, error) {
+	f.got = id
+	return map[string]any{"items": []any{}, "next_cursor": nil}, nil
 }
-func (f *fakeTokens) RemoveToken(context.Context, oauth.Identity, string) (any, error) {
-	return nil, nil
+func (f *fakeTokens) RemoveToken(_ context.Context, id oauth.Identity, name string) (any, error) {
+	f.got = id
+	f.got.TokenName = name
+	return map[string]any{"removed": true, "pending_authorization_cancelled": false, "revocation": "unsupported"}, nil
+}
+
+func TestExtensionHandlerDispatchesEachTokenLifecycleCommand(t *testing.T) {
+	tokens := &fakeTokens{}
+	h := &ExtensionHandler{Tokens: tokens}
+	identity := oauth.Identity{UserID: "verified-human", CallingManagerID: uuid.New()}
+	for _, operation := range []string{"get_token", "get_token_status", "remove_token", "list_tokens"} {
+		t.Run(operation, func(t *testing.T) {
+			metadata := map[string]json.RawMessage{"operation": json.RawMessage(`"` + operation + `"`)}
+			if operation == "list_tokens" {
+				metadata["limit"] = json.RawMessage(`25`)
+				metadata["cursor"] = json.RawMessage(`"cursor"`)
+			} else {
+				metadata["token_name"] = json.RawMessage(`"deploy-key"`)
+			}
+			body, status, err := h.dispatch(context.Background(), identity, metadata)
+			if err != nil || status != 200 || body == nil {
+				t.Fatalf("dispatch result status=%d body=%v err=%v", status, body, err)
+			}
+			if tokens.got.UserID != identity.UserID || tokens.got.CallingManagerID != identity.CallingManagerID {
+				t.Fatalf("command identity changed: %+v", tokens.got)
+			}
+			if operation != "list_tokens" && tokens.got.TokenName != "deploy-key" {
+				t.Fatalf("token name=%q", tokens.got.TokenName)
+			}
+		})
+	}
 }
 
 type testReplay struct{ ids map[uuid.UUID]bool }

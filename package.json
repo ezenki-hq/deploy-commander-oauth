@@ -6,16 +6,19 @@
     "web/manager"
   ],
   "scripts": {
-    "format": "prettier --write \"web/**/*.{ts,tsx,css,json,html}\" \"tests/**/*.{mjs,json}\" \"package.json\" \"web/**/package.json\" \"docs/superpowers/specs/*.yaml\"",
-    "format:check": "prettier --check \"web/**/*.{ts,tsx,css,json,html}\" \"tests/**/*.{mjs,json}\" \"package.json\" \"web/**/package.json\" \"docs/superpowers/specs/*.yaml\"",
+    "format": "prettier --write \"web/**/*.{ts,tsx,css,json,html}\" \"tests/**/*.{mjs,ts,tsx,json}\" \"package.json\" \"web/**/package.json\" \"docs/superpowers/specs/*.yaml\"",
+    "format:check": "prettier --check \"web/**/*.{ts,tsx,css,json,html}\" \"tests/**/*.{mjs,ts,tsx,json}\" \"package.json\" \"web/**/package.json\" \"docs/superpowers/specs/*.yaml\"",
     "test:contract": "node --test tests/contract.test.mjs",
     "test:format": "node --test tests/format.test.mjs",
-    "test": "npm run test:contract && npm run test:format",
-    "validate:openapi": "redocly lint --extends minimal docs/superpowers/specs/2026-12-12-oauth-manager.openapi.yaml"
+    "test": "npm run test:contract && npm run test:format && npm run test:installer",
+    "validate:openapi": "redocly lint --extends minimal docs/superpowers/specs/2026-12-12-oauth-manager.openapi.yaml",
+    "test:installer": "node --import tsx --test tests/installer.test.ts",
+    "typecheck": "tsc --noEmit -p web/installer/tsconfig.json && tsc --noEmit -p web/manager/tsconfig.json"
   },
   "devDependencies": {
     "@redocly/cli": "1.34.5",
     "prettier": "3.6.2",
+    "tsx": "4.20.5",
     "yaml": "2.8.1"
   }
 }

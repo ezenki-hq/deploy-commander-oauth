@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -71,6 +72,61 @@ func TestRefreshRotationOmissionAndConcurrentOnDemandCalls(t *testing.T) {
 	var granted []string
 	if err = json.Unmarshal(scopes, &granted); err != nil || len(granted) != 2 || granted[0] != "read" {
 		t.Fatalf("scopes not preserved: %v err=%v", granted, err)
+	}
+}
+
+func TestManagerAuthorizationListSpansCallersAndIsUserScoped(t *testing.T) {
+	store, service := lifecycleFixture(t)
+	ctx := context.Background()
+	user := "manager-list-" + uuid.NewString()
+	for _, item := range []struct {
+		caller uuid.UUID
+		name   string
+	}{{uuid.New(), "alpha"}, {uuid.New(), "beta"}} {
+		if err := store.CreateAuthorizedToken(ctx, Identity{UserID: user, CallingManagerID: item.caller, TokenName: item.name}, storage.TokenFixture{AuthorizationID: uuid.New(), AccessCiphertext: []byte("secret-ciphertext"), RefreshConfigCiphertext: []byte("encrypted-config"), CallbackURL: "https://oauth.example.test/oauth/callback/return/v1-test"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.CreateAuthorizedToken(ctx, Identity{UserID: "other-human", CallingManagerID: uuid.New(), TokenName: "hidden"}, storage.TokenFixture{AuthorizationID: uuid.New(), AccessCiphertext: []byte("other-secret"), RefreshConfigCiphertext: []byte("encrypted-config"), CallbackURL: "https://oauth.example.test/oauth/callback/return/v1-test"}); err != nil {
+		t.Fatal(err)
+	}
+	page, err := service.ListUserAuthorizations(ctx, user, 1, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Items) != 1 || page.NextCursor == nil {
+		t.Fatalf("first page: %#v", page)
+	}
+	second, err := service.ListUserAuthorizations(ctx, user, 1, *page.NextCursor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(second.Items) != 1 || second.NextCursor != nil || second.Items[0].CallingManagerID == page.Items[0].CallingManagerID {
+		t.Fatalf("second page: %#v", second)
+	}
+	b, err := json.Marshal(AuthorizationPage{Items: append(page.Items, second.Items...)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "secret-ciphertext") || strings.Contains(string(b), "other-human") {
+		t.Fatalf("summary exposed sensitive or foreign data: %s", b)
+	}
+}
+
+func TestManagerRemovalRejectsStaleAuthorizationGeneration(t *testing.T) {
+	store, service := lifecycleFixture(t)
+	id := Identity{UserID: "generation-" + uuid.NewString(), CallingManagerID: uuid.New(), TokenName: "service"}
+	current := uuid.New()
+	insertLifecycleToken(t, store, service, id, current, false, time.Now().Add(time.Hour), "refresh", "")
+	if _, err := service.RemoveTokenGeneration(context.Background(), id, uuid.New()); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("stale removal error = %v", err)
+	}
+	var retained uuid.UUID
+	if err := store.Pool().QueryRow(context.Background(), `SELECT authorization_id FROM oauth_tokens WHERE user_id=$1 AND calling_manager_id=$2 AND token_name=$3`, id.UserID, id.CallingManagerID, id.TokenName).Scan(&retained); err != nil {
+		t.Fatal(err)
+	}
+	if retained != current {
+		t.Fatalf("stale delete removed current generation %s", retained)
 	}
 }
 

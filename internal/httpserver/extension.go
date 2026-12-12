@@ -27,6 +27,10 @@ type ExtensionHandler struct {
 }
 
 func (h *ExtensionHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.NotFound(w, r)
+		return
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
 	mediaType, _, mediaErr := mime.ParseMediaType(r.Header.Get("Content-Type"))

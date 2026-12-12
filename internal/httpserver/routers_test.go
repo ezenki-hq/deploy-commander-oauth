@@ -53,7 +53,17 @@ func TestThreeLiveListenersDoNotShareRoutes(t *testing.T) {
 			s.Close()
 		}
 	}()
-	paths := []string{"/", "/api/v1/oauth/config", "/commander/extensions/oauth", "/oauth/callback/start/test", "/oauth/callback/return/test"}
+	paths := []string{
+		"/",
+		"/api/v1/oauth/config",
+		"/commander/extensions/oauth",
+		"/commander/extensions/oauth/extra",
+		"/commander/extensions%2Foauth",
+		"/oauth/callback",
+		"/oauth/callback/start/test",
+		"/oauth/callback/return/test",
+		"/oauth/callback/return/a%2Fb",
+	}
 	for listener, server := range servers {
 		for _, path := range paths {
 			method := http.MethodGet
@@ -66,13 +76,37 @@ func TestThreeLiveListenersDoNotShareRoutes(t *testing.T) {
 				t.Fatal(err)
 			}
 			expected := 404
-			if (listener == 0 && path == "/") || (listener == 1 && path == "/commander/extensions/oauth") || (listener == 2 && (path == "/oauth/callback/start/test" || path == "/oauth/callback/return/test")) {
+			if (listener == 0 && path == "/") || (listener == 1 && path == "/commander/extensions/oauth") || (listener == 2 && (path == "/oauth/callback" || path == "/oauth/callback/start/test" || path == "/oauth/callback/return/test" || path == "/oauth/callback/return/a%2Fb")) {
 				expected = 200
 			}
 			res.Body.Close()
 			if res.StatusCode != expected {
 				t.Errorf("listener %d %s %s = %d want %d", listener, method, path, res.StatusCode, expected)
 			}
+		}
+	}
+}
+
+func TestListenerWrongMethodsReturnNotFound(t *testing.T) {
+	manager := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
+	_, extension, public, err := NewRouters(DefaultPorts(), Handlers{Manager: manager, Extension: &ExtensionHandler{}, Public: &PublicHandler{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range []struct {
+		server       http.Handler
+		method, path string
+	}{
+		{extension, http.MethodGet, "/commander/extensions/oauth"},
+		{extension, http.MethodGet, "/commander/extensions/oauth/"},
+		{public, http.MethodPost, "/oauth/callback"},
+		{public, http.MethodPost, "/oauth/callback/start/example"},
+	} {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest(item.method, item.path, nil)
+		item.server.ServeHTTP(w, r)
+		if w.Code != http.StatusNotFound {
+			t.Errorf("%s %s returned %d", item.method, item.path, w.Code)
 		}
 	}
 }

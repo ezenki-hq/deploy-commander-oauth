@@ -187,6 +187,66 @@ func (s *AuthorizationService) ListTokens(ctx context.Context, id storage.Identi
 	}
 	return page, nil
 }
+
+// ListUserAuthorizations returns credential-free summaries across every calling
+// manager attached to one verified human identity. Cursor contents are opaque.
+func (s *AuthorizationService) ListUserAuthorizations(ctx context.Context, userID string, limit int, cursor string) (AuthorizationPage, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > 100 {
+		return AuthorizationPage{}, errors.New("invalid limit")
+	}
+	var afterManager, afterName string
+	if cursor != "" {
+		b, err := base64.RawURLEncoding.DecodeString(cursor)
+		if err != nil {
+			return AuthorizationPage{}, errors.New("invalid cursor")
+		}
+		parts := strings.SplitN(string(b), "\x00", 2)
+		if len(parts) != 2 {
+			return AuthorizationPage{}, errors.New("invalid cursor")
+		}
+		afterManager, afterName = parts[0], parts[1]
+	}
+	rows, err := s.Store.Pool().Query(ctx, `SELECT authorization_id,calling_manager_id,token_name,status,token_type,granted_scopes,expires_at,automatic_refresh,next_refresh_at,last_refresh_at,last_refresh_error,callback_url,created_at,updated_at FROM oauth_tokens WHERE user_id=$1 AND (calling_manager_id::text,token_name)>($2,$3) ORDER BY calling_manager_id,token_name LIMIT $4`, userID, afterManager, afterName, limit+1)
+	if err != nil {
+		return AuthorizationPage{}, err
+	}
+	defer rows.Close()
+	items := []AuthorizationStatus{}
+	for rows.Next() {
+		item, scanErr := scanStatus(rows)
+		if scanErr != nil {
+			return AuthorizationPage{}, scanErr
+		}
+		items = append(items, item)
+	}
+	if err = rows.Err(); err != nil {
+		return AuthorizationPage{}, err
+	}
+	page := AuthorizationPage{Items: items}
+	if len(items) > limit {
+		page.Items = items[:limit]
+		last := page.Items[len(page.Items)-1]
+		page.NextCursor = ptr(base64.RawURLEncoding.EncodeToString([]byte(last.CallingManagerID.String() + "\x00" + last.TokenName)))
+	}
+	return page, nil
+}
+
+func (s *AuthorizationService) RemoveUserAuthorization(ctx context.Context, userID string, generation uuid.UUID) (any, error) {
+	var id storage.Identity
+	err := s.Store.Pool().QueryRow(ctx, `SELECT user_id,calling_manager_id,token_name FROM oauth_tokens WHERE user_id=$1 AND authorization_id=$2`, userID, generation).Scan(&id.UserID, &id.CallingManagerID, &id.TokenName)
+	if err == pgx.ErrNoRows {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return s.RemoveTokenGeneration(ctx, id, generation)
+}
+
+func ptr[T any](v T) *T { return &v }
 func (s *AuthorizationService) status(ctx context.Context, id storage.Identity) (any, error) {
 	row := s.Store.Pool().QueryRow(ctx, `SELECT authorization_id,calling_manager_id,token_name,status,token_type,granted_scopes,expires_at,automatic_refresh,next_refresh_at,last_refresh_at,last_refresh_error,callback_url,created_at,updated_at FROM oauth_tokens WHERE user_id=$1 AND calling_manager_id=$2 AND token_name=$3`, id.UserID, id.CallingManagerID, id.TokenName)
 	item, err := scanStatus(row)

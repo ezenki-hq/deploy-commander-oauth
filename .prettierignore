@@ -1,0 +1,7 @@
+node_modules
+web/**/dist
+web/**/build
+web/**/coverage
+ent
+vendor
+.superpowers

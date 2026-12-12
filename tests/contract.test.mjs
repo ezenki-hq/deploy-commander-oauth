@@ -13,9 +13,9 @@ test("OpenAPI assigns manager, extension, and callback paths to separate listene
   assert.match(document, /\/api\/v1\/oauth\/config:/);
   assert.match(document, /\/commander\/extensions\/oauth:/);
   assert.match(document, /\/oauth\/callback\/return\/\{binding\}:/);
-  assert.equal((document.match(/url: http:\/\/oauth-manager\.internal:8080/g) ?? []).length, 4);
+  assert.equal((document.match(/url: http:\/\/oauth-manager\.internal:8080/g) ?? []).length, 5);
   assert.equal((document.match(/url: http:\/\/oauth-manager\.internal:8082/g) ?? []).length, 1);
-  assert.equal((document.match(/url: https:\/\/oauth\.example\.com/g) ?? []).length, 3);
+  assert.equal((document.match(/url: https:\/\/\{callback_host\}/g) ?? []).length, 3);
 });
 
 test("OpenAPI declares every required extension operation", async () => {

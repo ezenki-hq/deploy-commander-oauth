@@ -1,11 +1,15 @@
 package httpserver
 
-import "net/http"
+import (
+	"net/http"
+	"strings"
+)
 
 type Handlers struct {
-	Manager   http.Handler
-	Extension http.Handler
-	Public    http.Handler
+	Manager    http.Handler
+	Management http.Handler
+	Extension  http.Handler
+	Public     http.Handler
 }
 
 func NewRouters(ports Ports, h Handlers) (manager, extension, public *http.ServeMux, err error) {
@@ -26,20 +30,39 @@ func NewRouters(ports Ports, h Handlers) (manager, extension, public *http.Serve
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}))
-	for _, reserved := range []string{"/api/v1/oauth", "/oauth/callback", "/commander/extensions"} {
+	for _, reserved := range []string{"/oauth/callback", "/commander/extensions"} {
 		manager.Handle(reserved, http.NotFoundHandler())
 		manager.Handle(reserved+"/", http.NotFoundHandler())
 	}
+	management := h.Management
+	if management == nil {
+		management = http.NotFoundHandler()
+	}
+	manager.Handle("/api/v1/oauth", management)
+	manager.Handle("/api/v1/oauth/", management)
 	if h.Manager != nil {
-		manager.Handle("/", h.Manager)
+		manager.Handle("/", rejectEncodedPrivateNamespaces(h.Manager))
 	}
 	if h.Extension != nil {
-		extension.Handle("POST /commander/extensions/oauth", h.Extension)
+		extension.Handle("/commander/extensions/oauth", h.Extension)
 	}
 	if h.Public != nil {
-		public.Handle("GET /oauth/callback", h.Public)
+		public.Handle("/oauth/callback", h.Public)
 		public.Handle("/oauth/callback/start/", h.Public)
 		public.Handle("/oauth/callback/return/", h.Public)
 	}
 	return
+}
+
+func rejectEncodedPrivateNamespaces(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		escaped := strings.ToLower(r.URL.EscapedPath())
+		for _, namespace := range []string{"/api/v1/oauth", "/commander/extensions", "/oauth/callback"} {
+			if strings.Contains(escaped, "%2f") && strings.HasPrefix(strings.ToLower(r.URL.Path), namespace) {
+				http.NotFound(w, r)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }

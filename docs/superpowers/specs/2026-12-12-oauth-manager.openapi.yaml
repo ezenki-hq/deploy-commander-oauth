@@ -3,12 +3,17 @@ info:
   title: Deploy Commander OAuth Manager
   version: 1.0.0
   description: Separate manager, signed extension, and Corvo callback listeners.
+servers:
+  - url: http://oauth-manager.internal:8080
+    description: Private manager listener; path-specific servers identify extension and public callbacks.
 paths:
   /healthz:
     servers:
       - url: http://oauth-manager.internal:8080
     get:
+      summary: Check private manager readiness
       operationId: managerReadiness
+      security: []
       responses:
         "204": { description: Ready }
         "503": { description: Unavailable }
@@ -16,6 +21,7 @@ paths:
     servers:
       - url: http://oauth-manager.internal:8080
     get:
+      summary: Read the configured OAuth callback URL
       operationId: getManagerOAuthConfig
       security:
         - ManagerBearer: []
@@ -36,6 +42,7 @@ paths:
     servers:
       - url: http://oauth-manager.internal:8080
     get:
+      summary: List the authenticated user's authorizations
       operationId: listManagerAuthorizations
       security:
         - ManagerBearer: []
@@ -59,6 +66,7 @@ paths:
     servers:
       - url: http://oauth-manager.internal:8080
     delete:
+      summary: Remove one current authorization generation
       operationId: removeManagerAuthorization
       security:
         - ManagerBearer: []
@@ -73,7 +81,6 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/RemovalResult" }
-        "400": { $ref: "#/components/responses/APIError" }
         "401": { $ref: "#/components/responses/APIError" }
         "404": { $ref: "#/components/responses/APIError" }
         "503": { $ref: "#/components/responses/APIError" }
@@ -81,6 +88,7 @@ paths:
     servers:
       - url: http://oauth-manager.internal:8082
     post:
+      summary: Invoke a signed OAuth extension command
       operationId: callOAuthExtension
       security:
         - CommanderSignature: []
@@ -114,9 +122,15 @@ paths:
         "503": { $ref: "#/components/responses/APIError" }
   /oauth/callback:
     servers:
-      - url: https://oauth.example.com
+      - url: https://{callback_host}
+        variables:
+          callback_host:
+            default: oauth.invalid
+            description: Stable HTTPS host selected and verified through Corvo.
     get:
+      summary: Check public callback readiness
       operationId: callbackReadiness
+      security: []
       responses:
         "204":
           description: Callback listener ready
@@ -126,9 +140,15 @@ paths:
         "503": { description: Unavailable }
   /oauth/callback/start/{launch_token}:
     servers:
-      - url: https://oauth.example.com
+      - url: https://{callback_host}
+        variables:
+          callback_host:
+            default: oauth.invalid
+            description: Stable HTTPS host selected and verified through Corvo.
     get:
+      summary: Launch a user-activated provider authorization page
       operationId: startOAuthBrowserFlow
+      security: []
       parameters:
         - name: launch_token
           in: path
@@ -147,9 +167,15 @@ paths:
         "410": { $ref: "#/components/responses/BrowserError" }
   /oauth/callback/return/{binding}:
     servers:
-      - url: https://oauth.example.com
+      - url: https://{callback_host}
+        variables:
+          callback_host:
+            default: oauth.invalid
+            description: Stable HTTPS host selected and verified through Corvo.
     get:
+      summary: Complete the provider authorization callback
       operationId: finishOAuthBrowserFlow
+      security: []
       description: Supply exactly one of code or error, and the browser cookie set during launch.
       parameters:
         - name: binding
@@ -220,15 +246,7 @@ components:
     PageLimit: { type: integer, minimum: 1, maximum: 100, default: 50 }
     ExtensionEnvelope:
       type: object
-      required:
-        [
-          extension_manager_id,
-          calling_manager_id,
-          user,
-          metadata,
-          request_id,
-          issued_at,
-        ]
+      required: [extension_manager_id, calling_manager_id, user, metadata, request_id, issued_at]
       properties:
         extension_manager_id: { $ref: "#/components/schemas/UUID" }
         calling_manager_id: { $ref: "#/components/schemas/UUID" }
@@ -262,8 +280,7 @@ components:
         operation: { const: get_authorization_url }
         token_name: { $ref: "#/components/schemas/TokenName" }
         client_id: { type: string, minLength: 1, maxLength: 1024 }
-        client_secret:
-          { type: string, minLength: 1, maxLength: 4096, writeOnly: true }
+        client_secret: { type: string, minLength: 1, maxLength: 4096, writeOnly: true }
         authorization_url: { $ref: "#/components/schemas/HttpsURL" }
         token_url: { $ref: "#/components/schemas/HttpsURL" }
         revocation_url: { $ref: "#/components/schemas/HttpsURL" }
@@ -395,8 +412,7 @@ components:
       properties:
         removed: { type: boolean }
         pending_authorization_cancelled: { type: boolean }
-        revocation:
-          { enum: [revoked, unsupported, unavailable, not_applicable] }
+        revocation: { enum: [revoked, unsupported, unavailable, not_applicable] }
     ErrorResponse:
       type: object
       additionalProperties: false
@@ -422,6 +438,7 @@ components:
                   unsupported_media_type,
                   internal_error,
                   unavailable,
+                  identity_verification_unavailable,
                   refresh_retryable,
                 ]
             message: { type: string, minLength: 1 }

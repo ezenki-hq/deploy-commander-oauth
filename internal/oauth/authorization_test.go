@@ -39,7 +39,7 @@ func TestAuthorizationFlowAndCancellationPreserveExistingToken(t *testing.T) {
 		}
 		return &oauth2.Token{AccessToken: "access-secret", RefreshToken: "refresh-secret", TokenType: "Bearer", Expiry: time.Now().Add(time.Hour)}, nil
 	}}
-	in := AuthorizationInput{TokenName: identity.TokenName, ClientID: "client", ClientSecret: "secret", AuthorizationURL: "https://provider.example.test/authorize", TokenURL: "https://provider.example.test/token", Scopes: []string{"read"}, ClientAuthenticationMethod: ClientSecretBasic, ReturnURL: "https://consumer.example.test/complete", AutomaticRefresh: true}
+	in := AuthorizationInput{TokenName: identity.TokenName, ClientID: "client", ClientSecret: "secret", AuthorizationURL: "https://provider.example.test/authorize", TokenURL: "https://provider.example.test/token", Issuer: "https://issuer.example.test", Scopes: []string{"read"}, ClientAuthenticationMethod: ClientSecretBasic, ReturnURL: "https://consumer.example.test/complete", AutomaticRefresh: true}
 	oldID := uuid.New()
 	if err = store.CreateAuthorizedToken(ctx, identity, storage.TokenFixture{AuthorizationID: oldID, AccessCiphertext: []byte("old-cipher"), RefreshCiphertext: []byte("old-refresh"), RefreshConfigCiphertext: []byte("old-config"), CallbackURL: "https://oauth.example.test/old"}); err != nil {
 		t.Fatal(err)
@@ -60,7 +60,16 @@ func TestAuthorizationFlowAndCancellationPreserveExistingToken(t *testing.T) {
 	}
 	state := provider.Query().Get("state")
 	binding := start.CallbackURL[strings.LastIndex(start.CallbackURL, "/")+1:]
-	returnURL, err := service.Callback(ctx, binding, state, cookieValue, "code", "", "")
+	if _, err = service.Callback(ctx, "wrong-binding", state, cookieValue, "code", "", in.Issuer); err != ErrNotFound {
+		t.Fatalf("callback binding mismatch error=%v", err)
+	}
+	if _, err = service.Callback(ctx, binding, state, "wrong-browser-cookie", "code", "", in.Issuer); err != ErrAlreadyHandled {
+		t.Fatalf("browser binding mismatch error=%v", err)
+	}
+	if _, err = service.Callback(ctx, binding, state, cookieValue, "code", "", "https://wrong-issuer.example.test"); err != ErrNotFound {
+		t.Fatalf("issuer mismatch error=%v", err)
+	}
+	returnURL, err := service.Callback(ctx, binding, state, cookieValue, "code", "", in.Issuer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +135,7 @@ func TestAuthorizationFlowAndCancellationPreserveExistingToken(t *testing.T) {
 	thirdURL, _ := url.Parse(thirdProvider)
 	thirdState := thirdURL.Query().Get("state")
 	thirdBinding := third.CallbackURL[strings.LastIndex(third.CallbackURL, "/")+1:]
-	if _, err = service.Callback(ctx, thirdBinding, thirdState, thirdCookie, "", "access_denied", ""); err != nil {
+	if _, err = service.Callback(ctx, thirdBinding, thirdState, thirdCookie, "", "access_denied", in.Issuer); err != nil {
 		t.Fatal(err)
 	}
 	after, _ = store.Token(ctx, identity)
@@ -137,5 +146,24 @@ func TestAuthorizationFlowAndCancellationPreserveExistingToken(t *testing.T) {
 	_ = cookieName
 	if _, err = base64.RawURLEncoding.DecodeString(launch); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestOAuthStateExpiresBeforeLaunch(t *testing.T) {
+	_, service := lifecycleFixture(t)
+	identity := Identity{UserID: "expiry-" + uuid.NewString(), CallingManagerID: uuid.New(), TokenName: "provider"}
+	in := AuthorizationInput{TokenName: identity.TokenName, ClientID: "client", ClientSecret: "secret", AuthorizationURL: "https://provider.example/authorize", TokenURL: "https://provider.example/token", ClientAuthenticationMethod: ClientSecretBasic, ReturnURL: "https://consumer.example/return"}
+	service.AllowedReturnURLs = []string{in.ReturnURL}
+	service.StateTTL = time.Minute
+	base := time.Now().UTC()
+	service.Now = func() time.Time { return base }
+	start, err := service.Initiate(context.Background(), identity, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	launch := start.AuthorizationURL[strings.LastIndex(start.AuthorizationURL, "/")+1:]
+	base = base.Add(2 * time.Minute)
+	if _, _, _, err = service.Start(context.Background(), launch); err != ErrExpired {
+		t.Fatalf("launch expiry error = %v", err)
 	}
 }

@@ -21,8 +21,15 @@ import (
 )
 
 func main() {
+	if len(os.Args) >= 2 && (os.Args[1] == "probe" || os.Args[1] == "probe-public" || os.Args[1] == "bootstrap") {
+		if err := httpserver.RunProbe(os.Args[1:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) != 2 || (os.Args[1] != "migrate" && os.Args[1] != "serve") {
-		fmt.Fprintln(os.Stderr, "usage: oauth-server migrate|serve")
+		fmt.Fprintln(os.Stderr, "usage: oauth-server migrate|serve|probe|probe-public <url> <manager-id>|bootstrap")
 		os.Exit(2)
 	}
 	dsn := os.Getenv("DATABASE_URL")
@@ -40,7 +47,7 @@ func main() {
 		err = serve(store)
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "migration failed:", err)
+		fmt.Fprintln(os.Stderr, "oauth server operation failed:", err)
 		os.Exit(1)
 	}
 }
@@ -106,9 +113,15 @@ func serve(store *storage.Store) error {
 	if err = jobs.StartWorker(workerCtx, workerClient); err != nil {
 		return err
 	}
-	extension := &httpserver.ExtensionHandler{Auth: service, Verification: commander.Config{SigningKey: []byte(os.Getenv("COMMANDER_EXTENSION_SIGNING_KEY")), ExtensionManagerID: managerID, Replay: store}}
+	extension := &httpserver.ExtensionHandler{Auth: service, Tokens: service, Verification: commander.Config{SigningKey: []byte(os.Getenv("COMMANDER_EXTENSION_SIGNING_KEY")), ExtensionManagerID: managerID, Replay: store}}
 	public := &httpserver.PublicHandler{Service: service, ManagerID: managerID.String()}
-	managerMux, extensionMux, publicMux, err := httpserver.NewRouters(ports, httpserver.Handlers{Manager: http.NotFoundHandler(), Extension: extension, Public: public})
+	commanderAPIURL := os.Getenv("COMMANDER_API_URL")
+	if err := commander.ValidateInspectionURL(commanderAPIURL); err != nil {
+		return err
+	}
+	inspector := &commander.ManagerTokenInspector{APIURL: commanderAPIURL, ManagerID: managerID.String(), SubjectIsUserID: os.Getenv("COMMANDER_INSPECT_SUBJECT_IS_USER_ID") == "true"}
+	manager := httpserver.NewManagerHandler(service, inspector, origin+"/oauth/callback")
+	managerMux, extensionMux, publicMux, err := httpserver.NewRouters(ports, httpserver.Handlers{Manager: manager, Management: manager, Extension: extension, Public: public})
 	if err != nil {
 		return err
 	}
