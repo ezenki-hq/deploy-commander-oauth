@@ -4,7 +4,7 @@ import { DEFAULT_CALLBACK_PORT, CALLBACK_HOST, verifyCorvoRoute } from "./corvo"
 
 // The release publishes the server artifact at this fixed image location. It is
 // deliberately an implementation constant, not an installer setting.
-export const APPLICATION_IMAGE = "ezenki/deploy-commander-oauth-manager:latest";
+export const APPLICATION_IMAGE = "ezenki/deploy-commander-oauth:latest";
 export const MANAGER_PORT = 8080;
 export const EXTENSION_PORT = 8082;
 export const POSTGRES_PORT = 5432;

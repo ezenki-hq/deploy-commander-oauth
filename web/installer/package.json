@@ -4,7 +4,8 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "build": "vite build"
+    "build": "vite build",
+    "publish:manager": "deploy-commander publish"
   },
   "dependencies": {
     "@ezenki/corvo-connection-react": "1.0.0",
