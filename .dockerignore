@@ -6,3 +6,4 @@ web/installer/.env
 internal/httpserver/assets
 *.test
 *.out
+deploy-commander-oauth.oci.tar

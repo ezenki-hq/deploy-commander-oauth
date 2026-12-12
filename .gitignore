@@ -4,3 +4,4 @@ web/*/dist/
 web/installer/.env
 internal/httpserver/assets/
 coverage/
+deploy-commander-oauth.oci.tar

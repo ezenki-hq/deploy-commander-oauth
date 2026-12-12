@@ -58,13 +58,26 @@ Build and publish the fullstack manager image with:
 
 ```sh
 ./build-image.sh
-docker push ezenki/deploy-commander-oauth:latest
+./build-image.sh --push
 ```
 
-The script builds the server, recurring process, and embedded installed
-interface into the local image. Push the image to the registry before running
-the installer. The Manager SDK's `startRun` helper selects
-`ezenki/deploy-commander-runner:latest` for the runner.
+By default, the script builds `linux/amd64` and `linux/arm64` variants into
+`deploy-commander-oauth.oci.tar`. Inspect the image index in the archive with:
+
+```sh
+tar -xOf deploy-commander-oauth.oci.tar index.json
+```
+
+The `--push` option publishes both variants under
+`ezenki/deploy-commander-oauth:latest`. Inspect the published platforms with:
+
+```sh
+docker buildx imagetools inspect ezenki/deploy-commander-oauth:latest
+```
+
+You can choose an existing Buildx builder with `BUILDX_BUILDER`. The script
+creates and reuses `oauth-manager-multiplatform` by default. The Manager SDK's
+`startRun` helper selects `ezenki/deploy-commander-runner:latest` for the runner.
 
 The server listens on three private container ports: manager UI and APIs on
 8080, OAuth callbacks on 8081, and the signed extension bridge on 8082. The
