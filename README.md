@@ -55,14 +55,21 @@ npm run validate:openapi
 
 ## Deploy the applications
 
-Build both manager images and publish both images with:
+Build and publish both manager images with:
 
 ```sh
 ./build-image.sh
-./build-image.sh --push
 ```
 
-By default, the script builds `linux/amd64` and `linux/arm64` variants into
+The script publishes the recurring scheduler image first, followed by the
+server image. Each tag contains `linux/amd64` and `linux/arm64` variants. To
+build local OCI archives without publishing, run:
+
+```sh
+./build-image.sh --archive
+```
+
+The archives contain the `linux/amd64` and `linux/arm64` variants in
 `deploy-commander-oauth.oci.tar` and
 `deploy-commander-oauth-recurring.oci.tar`. Inspect each image index with:
 
@@ -71,9 +78,8 @@ tar -xOf deploy-commander-oauth.oci.tar index.json
 tar -xOf deploy-commander-oauth-recurring.oci.tar index.json
 ```
 
-The `--push` option publishes the recurring scheduler image first, followed by
-the server image, with both images containing both variants. Inspect the
-published platforms with:
+The `--push` option is an alias for the default publishing behavior. Inspect
+the published platforms with:
 
 ```sh
 docker buildx imagetools inspect ezenki/deploy-commander-oauth:latest

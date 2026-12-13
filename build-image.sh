@@ -10,19 +10,22 @@ RECURRING_ARCHIVE="$SCRIPT_DIR/deploy-commander-oauth-recurring.oci.tar"
 
 case ${1-} in
   "")
-    MODE=archive
+    MODE=push
     ;;
   --push)
     MODE=push
     ;;
+  --archive)
+    MODE=archive
+    ;;
   *)
-    printf 'Usage: %s [--push]\n' "$0" >&2
+    printf 'Usage: %s [--push|--archive]\n' "$0" >&2
     exit 2
     ;;
 esac
 
 if [ "$#" -gt 1 ]; then
-  printf 'Usage: %s [--push]\n' "$0" >&2
+  printf 'Usage: %s [--push|--archive]\n' "$0" >&2
   exit 2
 fi
 
