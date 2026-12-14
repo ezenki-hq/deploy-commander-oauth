@@ -3,13 +3,15 @@ package oauth
 import (
 	"context"
 	"encoding/base64"
-	"encoding/json"
+	"errors"
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/ezenki-hq/deploy-commander-oauth/internal/secure"
 	"github.com/ezenki-hq/deploy-commander-oauth/internal/storage"
 	"github.com/google/uuid"
 	"golang.org/x/oauth2"
@@ -33,8 +35,17 @@ func TestAuthorizationInputDoesNotRequireOrValidateLegacyReturnURL(t *testing.T)
 }
 
 func TestLegacyEncryptedFlowJSONStillDecodes(t *testing.T) {
+	identity := Identity{UserID: "legacy-human", CallingManagerID: uuid.New(), TokenName: "provider"}
+	attemptID := uuid.New()
+	key := []byte("0123456789abcdef0123456789abcdef")
+	legacyFlow := []byte(`{"provider":{"client_id":"client"},"return_url":"https://consumer.example/complete","callback_url":"https://oauth.example/return","binding":"binding"}`)
+	ciphertext, err := secure.Seal(key, secure.Identity{Owner: identity.UserID, ManagerID: identity.CallingManagerID, Generation: attemptID, Field: "flow"}, legacyFlow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := &AuthorizationService{EncryptionKey: key}
 	var flow flowData
-	if err := json.Unmarshal([]byte(`{"provider":{"client_id":"client"},"return_url":"https://consumer.example/complete","callback_url":"https://oauth.example/return","binding":"binding"}`), &flow); err != nil {
+	if err := service.open(identity, attemptID, "flow", ciphertext, &flow); err != nil {
 		t.Fatal(err)
 	}
 	if flow.CallbackURL != "https://oauth.example/return" || flow.Binding != "binding" {
@@ -170,6 +181,32 @@ func TestAuthorizationFlowAndCancellationPreserveExistingToken(t *testing.T) {
 	if after != stableID {
 		t.Fatal("provider denial removed the existing token")
 	}
+	service.ExchangeProvider = func(context.Context, ProviderConfig, string, string, string) (*oauth2.Token, error) {
+		return nil, errors.New("raw provider diagnostic must stay private")
+	}
+	fourth, err := service.Initiate(ctx, identity, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fourthLaunch := fourth.AuthorizationURL[strings.LastIndex(fourth.AuthorizationURL, "/")+1:]
+	fourthProvider, _, fourthCookie, err := service.Start(ctx, fourthLaunch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fourthURL, _ := url.Parse(fourthProvider)
+	fourthBinding := fourth.CallbackURL[strings.LastIndex(fourth.CallbackURL, "/")+1:]
+	failedAttempt, exchangeErr := service.Callback(ctx, fourthBinding, fourthURL.Query().Get("state"), fourthCookie, "failed-code", "", in.Issuer)
+	if exchangeErr == nil || failedAttempt.Status != "failed" || failedAttempt.AuthorizationID != fourth.AuthorizationID {
+		t.Fatalf("exchange failure result=%+v error=%v", failedAttempt, exchangeErr)
+	}
+	storedAttempt, err := service.Attempt(ctx, identity.UserID, identity.CallingManagerID, fourth.AuthorizationID)
+	if err != nil || storedAttempt.Status != "failed" {
+		t.Fatalf("settled exchange failure status=%+v err=%v", storedAttempt, err)
+	}
+	after, _ = store.Token(ctx, identity)
+	if after != stableID {
+		t.Fatal("exchange failure replaced the current token")
+	}
 	_ = thirdCookieName
 	_ = cookieName
 	if _, err = base64.RawURLEncoding.DecodeString(launch); err != nil {
@@ -192,5 +229,62 @@ func TestOAuthStateExpiresBeforeLaunch(t *testing.T) {
 	base = base.Add(2 * time.Minute)
 	if _, _, _, err = service.Start(context.Background(), launch); err != ErrExpired {
 		t.Fatalf("launch expiry error = %v", err)
+	}
+}
+
+func TestConcurrentAuthorizationAttemptsExposeOnlyCurrentAttemptAsPending(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("TEST_DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	store, err := storage.Open(ctx, storage.Config{DatabaseURL: dsn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	identity := Identity{UserID: "concurrent-attempt-" + uuid.NewString(), CallingManagerID: uuid.New(), TokenName: "provider"}
+	service := &AuthorizationService{Store: store, EncryptionKey: make([]byte, 32), PublicOrigin: "https://oauth.example.test", StateTTL: 5 * time.Minute}
+	in := AuthorizationInput{TokenName: identity.TokenName, ClientID: "client", AuthorizationURL: "https://provider.example/authorize", TokenURL: "https://provider.example/token", ClientAuthenticationMethod: ClientNone}
+	starts := make(chan AuthorizationStart, 2)
+	errs := make(chan error, 2)
+	var wg sync.WaitGroup
+	for range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			start, err := service.Initiate(ctx, identity, in)
+			starts <- start
+			errs <- err
+		}()
+	}
+	wg.Wait()
+	close(starts)
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	pending, superseded := 0, 0
+	for start := range starts {
+		attempt, err := service.Attempt(ctx, identity.UserID, identity.CallingManagerID, start.AuthorizationID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch attempt.Status {
+		case "pending":
+			pending++
+		case "superseded":
+			superseded++
+		default:
+			t.Fatalf("concurrent attempt %s has unexpected status %q", start.AuthorizationID, attempt.Status)
+		}
+	}
+	if pending != 1 || superseded != 1 {
+		t.Fatalf("concurrent attempt statuses: pending=%d superseded=%d", pending, superseded)
 	}
 }

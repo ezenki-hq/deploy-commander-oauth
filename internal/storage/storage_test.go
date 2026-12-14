@@ -46,6 +46,28 @@ func TestMigrateIsIdempotentAndPreservesOAuthRows(t *testing.T) {
 	}
 }
 
+func TestMigratePreservesPopulatedAuthorizationStateAndAcceptsDeniedPhase(t *testing.T) {
+	store := openMigratedStore(t)
+	ctx := context.Background()
+	id, managerID := uuid.New(), uuid.New()
+	identity := Identity{UserID: "migration-human-" + uuid.NewString(), CallingManagerID: managerID, TokenName: "provider"}
+	_, err := store.pool.Exec(ctx, `INSERT INTO oauth_states(id,user_id,calling_manager_id,token_name,phase,callback_url,expires_at,created_at,updated_at) VALUES($1,$2,$3,$4,'failed','https://oauth.invalid/callback',$5,now(),now())`, id, identity.UserID, managerID, identity.TokenName, time.Now().Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Migrate(ctx); err != nil {
+		t.Fatalf("repeat migration with a populated state table: %v", err)
+	}
+	var phase string
+	if err := store.pool.QueryRow(ctx, `SELECT phase FROM oauth_states WHERE id=$1`, id).Scan(&phase); err != nil || phase != "failed" {
+		t.Fatalf("existing authorization state was not preserved: phase=%q err=%v", phase, err)
+	}
+	deniedID := uuid.New()
+	if _, err := store.pool.Exec(ctx, `INSERT INTO oauth_states(id,user_id,calling_manager_id,token_name,phase,callback_url,expires_at,created_at,updated_at) VALUES($1,$2,$3,$4,'denied','https://oauth.invalid/callback',$5,now(),now())`, deniedID, identity.UserID, managerID, identity.TokenName, time.Now().Add(time.Hour)); err != nil {
+		t.Fatalf("new denied phase was rejected after migration: %v", err)
+	}
+}
+
 func TestTokenIdentityAndPartialIndexes(t *testing.T) {
 	store := openMigratedStore(t)
 	ctx := context.Background()

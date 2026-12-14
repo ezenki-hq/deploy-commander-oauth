@@ -72,11 +72,9 @@ func (s *AuthorizationService) Initiate(ctx context.Context, id Identity, in Aut
 	if err := validateInput(in); err != nil {
 		return AuthorizationStart{}, err
 	}
-	if s.StateTTL <= 0 {
-		s.StateTTL = 15 * time.Minute
-	}
-	if s.Now == nil {
-		s.Now = time.Now
+	ttl := s.StateTTL
+	if ttl <= 0 {
+		ttl = 15 * time.Minute
 	}
 	attempt := uuid.New()
 	launch, err := randomValue(32)
@@ -92,7 +90,7 @@ func (s *AuthorizationService) Initiate(ctx context.Context, id Identity, in Aut
 	if err != nil {
 		return AuthorizationStart{}, err
 	}
-	expires := s.Now().UTC().Add(s.StateTTL)
+	expires := s.now().UTC().Add(ttl)
 	err = s.Store.WithIdentityLock(ctx, id, func(tx pgx.Tx) error {
 		if _, e := tx.Exec(ctx, `UPDATE oauth_states SET phase='superseded',launch_digest=NULL,browser_digest=NULL,flow_ciphertext=NULL,updated_at=now() WHERE user_id=$1 AND calling_manager_id=$2 AND token_name=$3 AND phase IN ('pending','browser_bound','exchanging')`, id.UserID, id.CallingManagerID, id.TokenName); e != nil {
 			return e
@@ -137,10 +135,7 @@ func (s *AuthorizationService) Start(ctx context.Context, launch string) (provid
 	if err != nil {
 		return "", "", "", err
 	}
-	if s.Now == nil {
-		s.Now = time.Now
-	}
-	if s.Now().After(expiry) {
+	if s.now().After(expiry) {
 		return "", "", "", ErrExpired
 	}
 	identity := Identity{UserID: owner, CallingManagerID: manager, TokenName: tokenName}
@@ -187,9 +182,7 @@ func (s *AuthorizationService) Callback(ctx context.Context, binding, state, coo
 	if state == "" || (code == "") == (providerError == "") {
 		return AuthorizationAttempt{}, ErrNotFound
 	}
-	if s.Now == nil {
-		s.Now = time.Now
-	}
+
 	var id uuid.UUID
 	var owner, name string
 	var manager uuid.UUID
@@ -204,7 +197,7 @@ func (s *AuthorizationService) Callback(ctx context.Context, binding, state, coo
 	if err != nil {
 		return AuthorizationAttempt{}, err
 	}
-	if s.Now().After(expiry) {
+	if s.now().After(expiry) {
 		return AuthorizationAttempt{}, ErrExpired
 	}
 	if phase != "browser_bound" {
@@ -403,6 +396,12 @@ func callbackBinding(origin string, id Identity, c ProviderConfig) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 func digest(value string) []byte { sum := sha256.Sum256([]byte(value)); return sum[:] }
+func (s *AuthorizationService) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
+}
 func randomValue(size int) (string, error) {
 	b := make([]byte, size)
 	if _, err := rand.Read(b); err != nil {
