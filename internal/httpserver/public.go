@@ -2,6 +2,7 @@ package httpserver
 
 import (
 	"context"
+	"fmt"
 	"html"
 	"net/http"
 	"strings"
@@ -86,8 +87,12 @@ func (h *PublicHandler) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	code := q.Get("code")
 	providerError := q.Get("error")
-	returnURL, err := h.Service.Callback(r.Context(), binding, state, cookie.Value, code, providerError, q.Get("iss"))
+	attempt, err := h.Service.Callback(r.Context(), binding, state, cookie.Value, code, providerError, q.Get("iss"))
 	if err != nil {
+		if attempt.Status == "failed" {
+			completionPage(w, "Authorization could not be completed", http.StatusBadGateway, attempt.AuthorizationID)
+			return
+		}
 		if err == oauthmanager.ErrNotFound {
 			http.Error(w, "invalid callback", http.StatusBadRequest)
 		} else {
@@ -95,7 +100,19 @@ func (h *PublicHandler) callback(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	http.Redirect(w, r, returnURL, http.StatusSeeOther)
+	title := "Authorization complete"
+	if attempt.Status == "denied" {
+		title = "Authorization was denied"
+	}
+	completionPage(w, title, http.StatusOK, attempt.AuthorizationID)
+}
+
+func completionPage(w http.ResponseWriter, title string, status int, attemptID any) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	_, _ = fmt.Fprintf(w, "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"referrer\" content=\"no-referrer\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>%s</title></head><body><main><h1>%s</h1><p>You can close this page.</p><p>Authorization reference: %s</p></main><script>history.replaceState(null,\"\",location.pathname)</script></body></html>", html.EscapeString(title), html.EscapeString(title), html.EscapeString(fmt.Sprint(attemptID)))
 }
 func publicError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {

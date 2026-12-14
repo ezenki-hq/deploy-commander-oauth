@@ -20,9 +20,17 @@ async function start() {
   try {
     const caller = RPC.SetupRPCCaller(wire);
     const managerId = await caller.getManager();
+    const callingManager = await caller.getCallingManager();
+    const metadata = await caller.getMetadata();
     const tokenManager = await Caller.generateTokenManager(caller);
     createRoot(document.getElementById("root")!).render(
-      <App wire={wire} managerId={managerId} tokenManager={tokenManager} />,
+      <App
+        wire={wire}
+        managerId={managerId}
+        tokenManager={tokenManager}
+        callingManager={callingManager}
+        metadata={metadata}
+      />,
     );
   } catch {
     wire.end();

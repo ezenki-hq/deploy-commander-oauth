@@ -86,21 +86,6 @@ func ValidateProviderConfig(c ProviderConfig) error {
 	}
 	return nil
 }
-func ValidateReturnURL(raw string, allowlist []string) error {
-	u, err := parseHTTPS(raw)
-	if err != nil {
-		return err
-	}
-	if u.User != nil || u.Fragment != "" {
-		return errors.New("invalid return URL")
-	}
-	for _, allowed := range allowlist {
-		if raw == allowed {
-			return nil
-		}
-	}
-	return errors.New("return URL is not allowed")
-}
 func parseHTTPS(raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.Opaque != "" || u.User != nil || u.Fragment != "" {

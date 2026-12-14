@@ -1,9 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Wire, Caller } from "@ezenki/deploy-commander-installer-interface";
 import { api, getAllAuthorizations, type AuthorizationStatus, type RemovalResult } from "./api";
+import { AuthorizationFlow } from "./AuthorizationFlow";
 
 type TokenManager = Awaited<ReturnType<typeof Caller.generateTokenManager>>;
-type Props = { wire: Wire; managerId: string; tokenManager: TokenManager };
+type Props = {
+  wire: Wire;
+  managerId: string;
+  tokenManager: TokenManager;
+  callingManager: string | null;
+  metadata: unknown;
+};
 const ERROR_LABELS: Record<string, string> = {
   network_error: "Provider could not be reached",
   rate_limited: "Provider rate limit reached",
@@ -14,7 +21,7 @@ const ERROR_LABELS: Record<string, string> = {
   missing_refresh_token: "No refresh token is available",
 };
 
-export function App({ wire, managerId, tokenManager }: Props) {
+export function App({ wire, managerId, tokenManager, callingManager, metadata }: Props) {
   const [token, setToken] = useState(tokenManager.getToken());
   const [callbackBaseURL, setCallbackBaseURL] = useState("");
   const [items, setItems] = useState<AuthorizationStatus[]>([]);
@@ -58,6 +65,18 @@ export function App({ wire, managerId, tokenManager }: Props) {
   useEffect(() => {
     void reload(token);
   }, [reload, token]);
+
+  if (callingManager && isAuthorizationFlow(metadata)) {
+    return (
+      <AuthorizationFlow
+        wire={wire}
+        managerId={managerId}
+        callingManagerId={callingManager}
+        token={token}
+        attempt={metadata}
+      />
+    );
+  }
 
   const remove = async (authorization: AuthorizationStatus) => {
     if (
@@ -188,6 +207,26 @@ export function App({ wire, managerId, tokenManager }: Props) {
         )}
       </section>
     </main>
+  );
+}
+
+function isAuthorizationFlow(value: unknown): value is {
+  purpose: "oauth-authorization";
+  authorization_id: string;
+  authorization_url: string;
+  expires_at: string;
+} {
+  if (!value || typeof value !== "object") return false;
+  const metadata = value as Record<string, unknown>;
+  return (
+    metadata.purpose === "oauth-authorization" &&
+    typeof metadata.authorization_id === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      metadata.authorization_id,
+    ) &&
+    typeof metadata.authorization_url === "string" &&
+    typeof metadata.expires_at === "string" &&
+    Number.isFinite(Date.parse(metadata.expires_at))
   );
 }
 

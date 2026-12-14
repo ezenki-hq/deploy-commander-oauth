@@ -34,7 +34,7 @@ var (
 		{Name: "user_id", Type: field.TypeString, Size: 255},
 		{Name: "calling_manager_id", Type: field.TypeUUID},
 		{Name: "token_name", Type: field.TypeString, Size: 128},
-		{Name: "phase", Type: field.TypeEnum, Enums: []string{"pending", "browser_bound", "exchanging", "succeeded", "failed", "cancelled", "superseded"}, Default: "pending"},
+		{Name: "phase", Type: field.TypeEnum, Enums: []string{"pending", "browser_bound", "exchanging", "succeeded", "denied", "failed", "cancelled", "superseded"}, Default: "pending"},
 		{Name: "launch_digest", Type: field.TypeBytes, Nullable: true},
 		{Name: "state_digest", Type: field.TypeBytes, Nullable: true},
 		{Name: "browser_digest", Type: field.TypeBytes, Nullable: true},

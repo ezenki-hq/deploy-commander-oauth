@@ -59,7 +59,6 @@ export function App() {
   const [managerPort, setManagerPort] = useState(8080);
   const [extensionPort, setExtensionPort] = useState(8082);
   const [callbackPort, setCallbackPort] = useState(DEFAULT_CALLBACK_PORT);
-  const [returnURLs, setReturnURLs] = useState("");
   const [allowCallbackChange, setAllowCallbackChange] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -155,10 +154,6 @@ export function App() {
         extensionPort,
         callbackPort,
         stateTTL,
-        allowedReturnURLs: returnURLs
-          .split(/\r?\n/)
-          .map((value) => value.trim())
-          .filter(Boolean),
         allowCallbackChange,
       });
       setMessage("Deployment was submitted to the default queue.");
@@ -241,15 +236,6 @@ export function App() {
             className="mt-1 block w-full rounded-md border border-slate-300 p-2"
             value={stateTTL}
             onChange={(event) => setStateTTL(event.target.value)}
-          />
-        </label>
-        <label className="mt-4 block text-sm font-medium">
-          Allowed return URLs, one exact HTTPS URL per line
-          <textarea
-            className="mt-1 block min-h-24 w-full rounded-md border border-slate-300 p-2 font-mono text-sm"
-            value={returnURLs}
-            onChange={(event) => setReturnURLs(event.target.value)}
-            placeholder="https://app.example.com/oauth/complete"
           />
         </label>
         <label className="mt-4 flex items-start gap-2 text-sm">

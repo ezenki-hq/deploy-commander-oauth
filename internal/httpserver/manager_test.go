@@ -6,9 +6,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/ezenki-hq/deploy-commander-oauth/internal/commander"
+	"github.com/ezenki-hq/deploy-commander-oauth/internal/oauth"
+	"github.com/google/uuid"
 )
 
 type fakeInspector struct {
@@ -33,6 +36,63 @@ func TestManagerRootServesEmbeddedIndexWithoutRedirect(t *testing.T) {
 
 func (f fakeInspector) InspectManagerToken(context.Context, string) (commander.InspectedManagerToken, error) {
 	return f.identity, f.err
+}
+
+type fakeAttempts struct {
+	userID, managerID string
+	attempt           uuid.UUID
+	result            oauth.AuthorizationAttempt
+	err               error
+}
+
+func (f fakeAttempts) Attempt(_ context.Context, user string, manager, attempt uuid.UUID) (oauth.AuthorizationAttempt, error) {
+	if user != f.userID || manager.String() != f.managerID || attempt != f.attempt {
+		return oauth.AuthorizationAttempt{}, oauth.ErrNotFound
+	}
+	return f.result, f.err
+}
+
+func TestManagerAttemptStatusUsesVerifiedIdentityAndExactAttempt(t *testing.T) {
+	managerID, attemptID := uuid.New(), uuid.New()
+	identity := commander.InspectedManagerToken{ManagerID: managerID.String(), UserID: "verified-human"}
+	h := NewManagerHandler(nil, fakeInspector{identity: identity}, "https://oauth.example.test/oauth/callback")
+	h.Attempts = fakeAttempts{
+		userID: identity.UserID, managerID: managerID.String(), attempt: attemptID,
+		result: oauth.AuthorizationAttempt{AuthorizationID: attemptID, Status: "succeeded"},
+	}
+	r := httptest.NewRequest(http.MethodGet, "/api/v1/oauth/authorization-attempts/"+attemptID.String()+"?calling_manager_id="+managerID.String(), nil)
+	r.Header.Set("Authorization", "Bearer token")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"status":"succeeded"`) {
+		t.Fatalf("attempt response %d %s", w.Code, w.Body.String())
+	}
+	if strings.Contains(w.Body.String(), "user_id") || strings.Contains(w.Body.String(), "access_token") {
+		t.Fatalf("attempt response exposed private fields: %s", w.Body.String())
+	}
+}
+
+func TestManagerAttemptStatusHidesForeignUserAndCallerAttempts(t *testing.T) {
+	managerID, attemptID := uuid.New(), uuid.New()
+	identity := commander.InspectedManagerToken{ManagerID: managerID.String(), UserID: "verified-human"}
+	for _, tc := range []struct {
+		name, userID, ownerManager string
+	}{
+		{name: "foreign user", userID: "another-human", ownerManager: managerID.String()},
+		{name: "foreign caller", userID: identity.UserID, ownerManager: uuid.NewString()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := NewManagerHandler(nil, fakeInspector{identity: identity}, "https://oauth.example.test/oauth/callback")
+			h.Attempts = fakeAttempts{userID: tc.userID, managerID: tc.ownerManager, attempt: attemptID}
+			r := httptest.NewRequest(http.MethodGet, "/api/v1/oauth/authorization-attempts/"+attemptID.String()+"?calling_manager_id="+managerID.String(), nil)
+			r.Header.Set("Authorization", "Bearer token")
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if w.Code != http.StatusNotFound {
+				t.Fatalf("foreign attempt response %d %s", w.Code, w.Body.String())
+			}
+		})
+	}
 }
 
 func TestManagerAPIRequiresInspectedBearerAndHumanMapping(t *testing.T) {

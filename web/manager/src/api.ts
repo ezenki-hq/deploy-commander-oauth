@@ -15,6 +15,11 @@ export type AuthorizationStatus = {
   updated_at: string;
 };
 export type AuthorizationPage = { items: AuthorizationStatus[]; next_cursor: string | null };
+export type AuthorizationAttempt = {
+  authorization_id: string;
+  status: "pending" | "succeeded" | "denied" | "failed" | "cancelled" | "superseded" | "expired";
+  expires_at: string;
+};
 export type RemovalResult = {
   removed: boolean;
   pending_authorization_cancelled: boolean;
@@ -52,4 +57,18 @@ export async function getAllAuthorizations(
     cursor = page.next_cursor;
   } while (cursor);
   return items;
+}
+
+export function getAuthorizationAttempt(
+  token: string,
+  authorizationId: string,
+  callingManagerId: string,
+  signal: AbortSignal,
+): Promise<AuthorizationAttempt> {
+  const query = new URLSearchParams({ calling_manager_id: callingManagerId });
+  return api(
+    token,
+    `/api/v1/oauth/authorization-attempts/${encodeURIComponent(authorizationId)}?${query}`,
+    { signal },
+  );
 }

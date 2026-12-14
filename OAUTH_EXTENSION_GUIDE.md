@@ -38,7 +38,7 @@ Check Commander transport and authentication errors first. A completed invocatio
 
 ## Connect a provider account
 
-1. Use a stable, case-sensitive `token_name` for the integration. Keep it to 1–128 UTF-8 bytes without surrounding whitespace or control characters. Obtain the provider's OAuth client configuration and the calling app's exact, allowlisted HTTPS `return_url`.
+1. Use a stable, case-sensitive `token_name` for the integration. Keep it to 1–128 UTF-8 bytes without surrounding whitespace or control characters. Obtain the provider's OAuth client configuration.
 2. Call `get_authorization_url` with the provider details. The example uses a public OAuth client that supports authorization code flow with PKCE. Use the provider's configured authentication method for a confidential client and supply `client_secret` through the caller's secure credential store.
 
    ```json
@@ -50,14 +50,42 @@ Check Commander transport and authentication errors first. A completed invocatio
      "authorization_url": "https://provider.example.com/oauth/authorize",
      "token_url": "https://provider.example.com/oauth/token",
      "scopes": ["calendar.read"],
-     "return_url": "https://app.example.com/oauth/complete",
      "automatic_refresh": false
    }
    ```
 
 3. Save the returned `authorization_id` and `expires_at` for the pending attempt. Register the exact returned `callback_url` as the redirect URI on the provider's OAuth client. This is the `/oauth/callback/return/…` URL. Reuse its registration while it stays the same and update the provider whenever it changes.
-4. Give the returned `authorization_url` to the authorizing user privately and have them open it before `expires_at`. It opens the OAuth Manager's `/oauth/callback/start/…` page, where they select **Continue** and complete consent in that same browser. The extension handles the provider callback and code exchange.
-5. After the user's return, call `get_token_status` with the same `token_name`. Confirm that `status` is `authorized` and the response's `authorization_id` matches the attempt you started. A provider denial can also return the browser to the app, and an existing authorization can remain active while a replacement is pending. Use `get_token` once the authorization is confirmed and the requested work needs an access token.
+4. Start OAuth Manager as a Commander child interface with metadata `purpose: "oauth-authorization"` and the initiation response's `authorization_id`, `authorization_url`, and `expires_at`. The child asks the user to continue in a top-level window, where the OAuth Manager `/oauth/callback/start/…` page opens and they complete consent. The registered Corvo callback finishes on its own page, and the child verifies the stored attempt before it closes with the result. For a standalone browser launch, the callback page displays the completion result instead.
+5. Handle the child's `authorization_id` and terminal `status` (`succeeded`, `denied`, `failed`, `cancelled`, `superseded`, or `expired`). On success, use the existing authenticated `get_token` operation when the requested work needs an access token. `get_token_status` remains useful for token state, but an older token with the same name does not prove that this attempt succeeded.
+
+The legacy `return_url` initiation field is accepted and ignored during rollout. Older callers that expected OAuth Manager to redirect to their own completion URL should start an OAuth Manager child interface and consume its close result instead.
+
+```ts
+const initiation = await callExtension(oauthManagerId, {
+  operation: "get_authorization_url",
+  ...providerInput,
+});
+
+const child = await wire.startInterface({
+  manager: oauthManagerId,
+  metadata: {
+    purpose: "oauth-authorization",
+    authorization_id: initiation.authorization_id,
+    authorization_url: initiation.authorization_url,
+    expires_at: initiation.expires_at,
+  },
+});
+const handoff = await child.close;
+if (!handoff.ok) throw new Error(handoff.error?.message ?? "Authorization failed");
+const result = handoff.result as { authorization_id: string; status: string };
+if (result.status === "succeeded") {
+  const token = await callExtension(oauthManagerId, {
+    operation: "get_token",
+    token_name: "example-calendar",
+  });
+  // Use token.access_token only for the requested provider operation.
+}
+```
 
 Use `client_secret_basic` or `client_secret_post` with `client_secret` if the provider requires one. Omit `client_secret` with `none`. Optional inputs include `revocation_url`, `issuer`, `authorization_parameters`, `scopes`, and `automatic_refresh`. When you set `issuer`, the provider must send the exact value as `iss` in the callback. Provider endpoints must use public HTTPS addresses. Supply only provider-specific extras in `authorization_parameters` and let the extension manage OAuth parameters such as `state`, `redirect_uri`, `scope`, and PKCE. [Authorization input and validation](docs/superpowers/specs/2026-12-12-oauth-manager-api.md#authorization-input)
 
@@ -82,7 +110,7 @@ The extension returns errors as `{"error":{"code":"…","message":"…"}}`. Use 
 
 | Status and code | Agent action |
 | --- | --- |
-| `400 invalid_request` | Check the operation fields, provider configuration, and exact allowlisted return URL. Fix the input before retrying. |
+| `400 invalid_request` | Check the operation fields and provider configuration. Fix the input before retrying. |
 | `401 unauthenticated` or `403 human_identity_required` | Restore the calling manager's verified human session. If a verified session still receives `401`, have the operator check the Commander extension registration and signing setup. |
 | `404 not_found` | Check the name or attempt ID and the calling manager and user context. A token lookup can return `404` before the first consent flow completes. |
 | `409 reauthorization_required` | Ask the user to reconnect the provider account under the same `token_name`. |

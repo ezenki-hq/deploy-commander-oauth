@@ -214,7 +214,6 @@ func TestRemovalInvalidatesPendingStateAndObsoleteRefreshIsNoop(t *testing.T) {
 	generation := uuid.New()
 	tokenID := insertLifecycleToken(t, store, service, id, generation, true, time.Now().Add(-time.Minute), "refresh", "")
 	in := AuthorizationInput{TokenName: id.TokenName, ClientID: "client", ClientSecret: "secret", AuthorizationURL: "https://provider.example/authorize", TokenURL: "https://provider.example/token", ClientAuthenticationMethod: ClientSecretBasic, ReturnURL: "https://consumer.example/return"}
-	service.AllowedReturnURLs = []string{in.ReturnURL}
 	if _, err := service.Initiate(context.Background(), id, in); err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +262,7 @@ func lifecycleFixture(t *testing.T) (*storage.Store, *AuthorizationService) {
 	for i := range key {
 		key[i] = byte(i + 3)
 	}
-	service := &AuthorizationService{Store: store, EncryptionKey: key, PublicOrigin: "https://oauth.example", AllowedReturnURLs: []string{"https://consumer.example/return"}}
+	service := &AuthorizationService{Store: store, EncryptionKey: key, PublicOrigin: "https://oauth.example"}
 	t.Cleanup(store.Close)
 	return store, service
 }

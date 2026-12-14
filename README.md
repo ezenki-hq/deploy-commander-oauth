@@ -125,10 +125,13 @@ readiness and OAuth browser callback routes. Calling managers discover the
 
 When initiating authorization, the calling manager supplies the provider's
 client details and endpoints. It registers the returned exact `callback_url`
-with that provider, then opens `authorization_url` in the user's browser. No
-provider registration is required in advance. The callback URL and launch URL
-are separate values; the provider must use the callback URL exactly as
-returned.
+with that provider, then opens OAuth Manager as a child interface carrying the
+initiation response. The child opens `authorization_url` after a user click
+and returns the verified attempt status when it closes. OAuth Manager stores
+the token before reporting success. Direct browser launches show the result
+on the Corvo callback page. The legacy `return_url` field is accepted but
+ignored during rollout. See [the extension guide](OAUTH_EXTENSION_GUIDE.md)
+for the calling-manager example and `get_token` flow.
 
 To change a Corvo upstream port or hostname, approve the replacement Corvo
 routing state first, then redeploy OAuth Manager with the new connection. The

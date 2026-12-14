@@ -13,7 +13,6 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
-	"strings"
 	"syscall"
 	"time"
 
@@ -90,12 +89,6 @@ func serve(store *storage.Store) error {
 	if err := oauthmanager.ValidatePublicOrigin(origin); err != nil {
 		return fmt.Errorf("OAUTH_PUBLIC_ORIGIN is invalid")
 	}
-	allowed := []string{}
-	for _, u := range strings.Split(os.Getenv("OAUTH_ALLOWED_RETURN_URLS"), ",") {
-		if strings.TrimSpace(u) != "" {
-			allowed = append(allowed, strings.TrimSpace(u))
-		}
-	}
 	ttl := 15 * time.Minute
 	if configured := os.Getenv("OAUTH_STATE_TTL"); configured != "" {
 		ttl, err = time.ParseDuration(configured)
@@ -103,7 +96,7 @@ func serve(store *storage.Store) error {
 			return fmt.Errorf("OAUTH_STATE_TTL is invalid")
 		}
 	}
-	service := &oauthmanager.AuthorizationService{Store: store, EncryptionKey: encKey, PublicOrigin: origin, AllowedReturnURLs: allowed, StateTTL: ttl}
+	service := &oauthmanager.AuthorizationService{Store: store, EncryptionKey: encKey, PublicOrigin: origin, StateTTL: ttl}
 	workerClient, err := jobs.NewWorkerClient(store.Pool(), service)
 	if err != nil {
 		return err

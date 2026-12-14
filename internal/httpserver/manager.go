@@ -16,16 +16,24 @@ import (
 type TokenInspector interface {
 	InspectManagerToken(context.Context, string) (commander.InspectedManagerToken, error)
 }
+type AttemptReader interface {
+	Attempt(context.Context, string, uuid.UUID, uuid.UUID) (oauthmanager.AuthorizationAttempt, error)
+}
 
 type ManagerHandler struct {
 	Service         *oauthmanager.AuthorizationService
 	Inspector       TokenInspector
 	CallbackBaseURL string
 	Static          http.Handler
+	Attempts        AttemptReader
 }
 
 func NewManagerHandler(service *oauthmanager.AuthorizationService, inspector TokenInspector, callbackBaseURL string) *ManagerHandler {
-	return &ManagerHandler{Service: service, Inspector: inspector, CallbackBaseURL: callbackBaseURL, Static: http.FileServer(http.FS(managerAssets()))}
+	handler := &ManagerHandler{Service: service, Inspector: inspector, CallbackBaseURL: callbackBaseURL, Static: http.FileServer(http.FS(managerAssets()))}
+	if service != nil {
+		handler.Attempts = service
+	}
+	return handler
 }
 
 func (h *ManagerHandler) Ready() bool { return h.Service != nil && h.Inspector != nil }
@@ -62,6 +70,27 @@ func (h *ManagerHandler) management(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method == http.MethodGet && r.URL.Path == "/api/v1/oauth/config":
 		_ = json.NewEncoder(w).Encode(map[string]string{"callback_base_url": h.CallbackBaseURL})
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/v1/oauth/authorization-attempts/"):
+		id, parseErr := uuid.Parse(strings.TrimPrefix(r.URL.Path, "/api/v1/oauth/authorization-attempts/"))
+		managerID, managerErr := uuid.Parse(r.URL.Query().Get("calling_manager_id"))
+		if parseErr != nil || managerErr != nil {
+			writeError(w, 400, "invalid_request", "Authorization attempt is invalid")
+			return
+		}
+		if h.Attempts == nil {
+			writeError(w, 503, "unavailable", "Authorization status is unavailable")
+			return
+		}
+		attempt, attemptErr := h.Attempts.Attempt(r.Context(), user.UserID, managerID, id)
+		if errors.Is(attemptErr, oauthmanager.ErrNotFound) {
+			writeError(w, 404, "not_found", "Authorization attempt was not found")
+			return
+		}
+		if attemptErr != nil {
+			writeError(w, 500, "internal_error", "Authorization attempt could not be loaded")
+			return
+		}
+		_ = json.NewEncoder(w).Encode(attempt)
 	case r.Method == http.MethodGet && r.URL.Path == "/api/v1/oauth/authorizations":
 		limit := 50
 		if value := r.URL.Query().Get("limit"); value != "" {

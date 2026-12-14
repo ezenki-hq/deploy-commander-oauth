@@ -20,7 +20,7 @@ func (OAuthState) Fields() []ent.Field {
 		field.String("user_id").NotEmpty().MaxLen(255),
 		field.UUID("calling_manager_id", uuid.UUID{}),
 		field.String("token_name").NotEmpty().MaxLen(128),
-		field.Enum("phase").Values("pending", "browser_bound", "exchanging", "succeeded", "failed", "cancelled", "superseded").Default("pending"),
+		field.Enum("phase").Values("pending", "browser_bound", "exchanging", "succeeded", "denied", "failed", "cancelled", "superseded").Default("pending"),
 		field.Bytes("launch_digest").Optional().Nillable(),
 		field.Bytes("state_digest").Optional().Nillable(),
 		field.Bytes("browser_digest").Optional().Nillable(),

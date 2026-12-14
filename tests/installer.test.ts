@@ -216,15 +216,11 @@ test("installer defaults are private-port constants and enforce port and URL pol
     extensionPort: 8082,
     callbackPort: 8081,
     stateTTL: "15m",
-    allowedReturnURLs: ["https://app.example.test/oauth/done"],
     allowCallbackChange: false,
   };
   assert.doesNotThrow(() => validateSettings(settings));
   assert.throws(() => validateSettings({ ...settings, callbackPort: 8082 }), /distinct/);
-  assert.throws(
-    () => validateSettings({ ...settings, allowedReturnURLs: ["http://app.example.test/done"] }),
-    /HTTPS/,
-  );
+  assert.throws(() => validateSettings({ ...settings, stateTTL: "invalid" }), /state lifetime/);
 });
 
 function deploymentWire(managerSecretKeys: string[] = []) {
@@ -378,7 +374,6 @@ function deploymentSettings() {
     extensionPort: 8282,
     callbackPort: 8181,
     stateTTL: "15m",
-    allowedReturnURLs: ["https://app.example.test/oauth/complete"],
     allowCallbackChange: false,
   };
 }
@@ -425,6 +420,7 @@ test("deployment plan pins the three listener ports, one default queue, secret b
   assert.equal(metadata.services["oauth-server"].environment?.OAUTH_MANAGER_PORT, "8180");
   assert.equal(metadata.services["oauth-server"].environment?.OAUTH_EXTENSION_PORT, "8282");
   assert.equal(metadata.services["oauth-server"].environment?.OAUTH_CALLBACK_PORT, "8181");
+  assert.equal(metadata.services["oauth-server"].environment?.OAUTH_ALLOWED_RETURN_URLS, undefined);
   assert.equal(
     metadata.services["oauth-server"].environment?.COMMANDER_EXTENSION_SIGNING_KEY,
     `[[secret:connection:${commanderResource}:COMMANDER_EXTENSION_SIGNING_KEY]]`,

@@ -37,7 +37,6 @@ export type DeploySettings = {
   extensionPort: number;
   callbackPort: number;
   stateTTL: string;
-  allowedReturnURLs: string[];
   allowCallbackChange: boolean;
 };
 
@@ -224,7 +223,6 @@ export async function buildDeployRun(
           OAUTH_CALLBACK_PORT: String(settings.callbackPort),
           OAUTH_STATE_TTL: settings.stateTTL,
           OAUTH_PUBLIC_ORIGIN: corvo.origin,
-          OAUTH_ALLOWED_RETURN_URLS: settings.allowedReturnURLs.join(","),
           OAUTH_ENCRYPTION_KEY: durableSecret("OAUTH_ENCRYPTION_KEY"),
           COMMANDER_EXTENSION_SIGNING_KEY: `[[secret:connection:${commanderResource}:COMMANDER_EXTENSION_SIGNING_KEY]]`,
           COMMANDER_API_URL: settings.commanderAPIURL,
@@ -301,22 +299,13 @@ export function validateSettings(settings: DeploySettings): void {
   }
   if (new Set(ports).size !== ports.length)
     throw new Error("The three listener ports must be distinct.");
-  if (!/^\d+(s|m|h)$/.test(settings.stateTTL) || settings.allowedReturnURLs.length === 0) {
-    throw new Error("Enter a state lifetime and at least one exact allowed HTTPS return URL.");
-  }
+  if (!/^\d+(s|m|h)$/.test(settings.stateTTL))
+    throw new Error("Enter a valid OAuth state lifetime.");
   const ttlAmount = Number.parseInt(settings.stateTTL, 10);
   const ttlUnit = settings.stateTTL.slice(-1);
   const ttlMinutes = ttlAmount * (ttlUnit === "s" ? 1 / 60 : ttlUnit === "h" ? 60 : 1);
   if (ttlMinutes <= 0 || ttlMinutes > 24 * 60)
     throw new Error("OAuth state lifetime must be between 1 second and 24 hours.");
-  for (const value of settings.allowedReturnURLs) {
-    const url = new URL(value);
-    if (url.protocol !== "https:" || url.username || url.password || url.hash) {
-      throw new Error("Return URLs must be absolute HTTPS URLs without credentials or fragments.");
-    }
-    if (value.includes(","))
-      throw new Error("Return URLs cannot contain commas because they are stored as a list.");
-  }
 }
 
 function generateSecret(size: number): string {

@@ -3,6 +3,7 @@ package httpserver
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -26,5 +27,24 @@ func TestPublicCallbackRejectsMalformedOAuthQueriesBeforeStateLookup(t *testing.
 				t.Fatal("missing browser response privacy headers")
 			}
 		})
+	}
+}
+
+func TestCompletionPageShowsOnlySanitizedResultAndDoesNotRedirect(t *testing.T) {
+	w := httptest.NewRecorder()
+	completionPage(w, "Authorization complete", http.StatusOK, "attempt-id")
+	if w.Code != http.StatusOK || w.Header().Get("Location") != "" {
+		t.Fatalf("completion response status=%d location=%q", w.Code, w.Header().Get("Location"))
+	}
+	if w.Header().Get("Content-Type") != "text/html; charset=utf-8" || w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("Referrer-Policy") != "no-referrer" {
+		t.Fatalf("completion headers=%v", w.Header())
+	}
+	for _, forbidden := range []string{"access-token-secret", "refresh-token-secret", "raw-state"} {
+		if strings.Contains(w.Body.String(), forbidden) {
+			t.Fatalf("completion page leaked %q", forbidden)
+		}
+	}
+	if !strings.Contains(w.Body.String(), "history.replaceState") || !strings.Contains(w.Body.String(), "attempt-id") {
+		t.Fatalf("completion page missing sanitized result: %s", w.Body.String())
 	}
 }

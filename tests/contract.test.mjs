@@ -11,9 +11,10 @@ const openapiPath = new URL(
 test("OpenAPI assigns manager, extension, and callback paths to separate listeners", async () => {
   const document = await readFile(openapiPath, "utf8");
   assert.match(document, /\/api\/v1\/oauth\/config:/);
+  assert.match(document, /\/api\/v1\/oauth\/authorization-attempts\/\{authorization_id\}:/);
   assert.match(document, /\/commander\/extensions\/oauth:/);
   assert.match(document, /\/oauth\/callback\/return\/\{binding\}:/);
-  assert.equal((document.match(/url: http:\/\/oauth-manager\.internal:8080/g) ?? []).length, 5);
+  assert.equal((document.match(/url: http:\/\/oauth-manager\.internal:8080/g) ?? []).length, 6);
   assert.equal((document.match(/url: http:\/\/oauth-manager\.internal:8082/g) ?? []).length, 1);
   assert.equal((document.match(/url: https:\/\/\{callback_host\}/g) ?? []).length, 3);
 });

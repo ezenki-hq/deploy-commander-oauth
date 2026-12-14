@@ -102,6 +102,7 @@ const (
 	PhaseBrowserBound Phase = "browser_bound"
 	PhaseExchanging   Phase = "exchanging"
 	PhaseSucceeded    Phase = "succeeded"
+	PhaseDenied       Phase = "denied"
 	PhaseFailed       Phase = "failed"
 	PhaseCancelled    Phase = "cancelled"
 	PhaseSuperseded   Phase = "superseded"
@@ -114,7 +115,7 @@ func (ph Phase) String() string {
 // PhaseValidator is a validator for the "phase" field enum values. It is called by the builders before save.
 func PhaseValidator(ph Phase) error {
 	switch ph {
-	case PhasePending, PhaseBrowserBound, PhaseExchanging, PhaseSucceeded, PhaseFailed, PhaseCancelled, PhaseSuperseded:
+	case PhasePending, PhaseBrowserBound, PhaseExchanging, PhaseSucceeded, PhaseDenied, PhaseFailed, PhaseCancelled, PhaseSuperseded:
 		return nil
 	default:
 		return fmt.Errorf("oauthstate: invalid enum value for phase field: %q", ph)

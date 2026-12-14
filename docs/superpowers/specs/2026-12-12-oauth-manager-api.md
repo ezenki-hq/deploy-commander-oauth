@@ -19,6 +19,7 @@ The installed UI uses the interface helper's `Caller.generateTokenManager()` and
 | Request | Success | Behavior |
 | --- | --- | --- |
 | `GET /api/v1/oauth/config` | `200 {"callback_base_url":"https://oauth.example.com/oauth/callback"}` | Return the approved callback base URL for display. |
+| `GET /api/v1/oauth/authorization-attempts/{authorization_id}?calling_manager_id={uuid}` | `200 {"authorization_id":"…","status":"succeeded","expires_at":"…"}` | Scope to the verified user, calling manager, and attempt. Return only the attempt ID, terminal or pending status, and expiry. Return `404` for missing or foreign attempts. |
 | `GET /api/v1/oauth/authorizations?limit=50&cursor=…` | `200 AuthorizationPage` | List the verified user's authorizations across their calling managers. Order by `(calling_manager_id, token_name)`. |
 | `DELETE /api/v1/oauth/authorizations/{authorization_id}` | `200 RemovalResult` | Scope lookup to the verified user and require the same current generation under the identity lock. Return `404` for another user, a stale generation, or an absent authorization. |
 | `GET /healthz` | `204` or `503` | Credential-free readiness for the private deployment health check. |
@@ -33,7 +34,7 @@ All metadata objects contain one `operation` and the fields for that operation. 
 
 | `operation` | Request fields besides `operation` | Success | Domain errors |
 | --- | --- | --- | --- |
-| `get_authorization_url` | `AuthorizationInput` | `200 AuthorizationStart` | `400` for invalid input or return URL. |
+| `get_authorization_url` | `AuthorizationInput` | `200 AuthorizationStart` | `400` for invalid provider or token-name input. |
 | `get_token` | `token_name` | `200 AccessToken` | `404` for missing token, `409` when reauthorization is required, `503` for a retryable refresh failure. |
 | `get_token_status` | `token_name` | `200 AuthorizationStatus` | `404` for missing token. An expired token still has a status. |
 | `list_tokens` | Optional `limit`, `cursor` | `200 AuthorizationPage` | `400` for invalid pagination. |
@@ -54,7 +55,7 @@ All metadata objects contain one `operation` and the fields for that operation. 
 | `scopes` | String array | Optional, defaults to `[]`. Deduplicate while preserving order. A scope token cannot contain whitespace or control characters. |
 | `authorization_parameters` | Object of string values | Optional, defaults to `{}`. Reject reserved keys in this object and in the fixed authorization URL query, including `client_id`, `client_secret`, `redirect_uri`, `response_type`, `response_mode`, `scope`, `state`, `code_challenge`, `code_challenge_method`, `code_verifier`, `request`, and `request_uri`. |
 | `client_authentication_method` | Enum | Required. `client_secret_basic`, `client_secret_post`, or `none`. |
-| `return_url` | HTTPS URL | Required. Match `OAUTH_ALLOWED_RETURN_URLS` exactly after validation. Reject userinfo and fragments and recheck the configured allowlist before the final redirect. |
+| `return_url` | String | Optional and deprecated. Accepted but ignored for compatibility with earlier callers. |
 | `automatic_refresh` | Boolean | Optional, defaults to `false`. Controls recurring jobs. Get Token may refresh on demand independently. |
 
 Require absolute HTTPS URLs without userinfo, fragments, or opaque URI syntax. Authorization, token, and revocation endpoints use external addresses. Server-side provider traffic resolves and validates DNS at dial time, blocks nonpublic and special-use networks, pins the verified IP while retaining TLS verification for the original hostname, and rejects redirects. Isolate provider transport from the separately configured trusted Commander inspection client. [OWASP SSRF Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html)
@@ -104,6 +105,6 @@ Use `application/json` for private API request bodies and JSON responses. Apply 
 | --- | --- | --- |
 | `GET /oauth/callback` | `204` and `X-OAuth-Manager-ID` for deployment verification. | `503` if callback readiness is unavailable. |
 | `GET /oauth/callback/start/{launch_token}` | `200 text/html` with a user-activated provider authorization link. Bind an independent `Secure`, `HttpOnly`, `SameSite=Lax` cookie to the attempt. Use a cryptographically random 32-byte launch token encoded as unpadded base64url. | `404` for unknown or invalid token. `410` for a known expired attempt. No redirect on invalid requests. |
-| `GET /oauth/callback/return/{binding}?state=…&code=…` | `303 Location` to the exact approved return URL after success or accepted provider denial. The provider may supply `error` in place of `code`. Check a configured `issuer` against `iss`. | `400` for malformed query, invalid browser or callback binding, or issuer mismatch. `410` for a known expired or already handled attempt. `502` for code exchange failure. Render a generic page and avoid unchecked redirects. |
+| `GET /oauth/callback/return/{binding}?state=…&code=…` | `200 text/html` completion page after success or accepted provider denial. The provider may supply `error` in place of `code`. Check a configured `issuer` against `iss`. The page clears consumed query parameters with `history.replaceState`. | `400` for malformed query, invalid browser or callback binding, or issuer mismatch. `410` for a known expired or already handled attempt. `502 text/html` generic completion page for code exchange failure. No `Location` header on completed callbacks. |
 
 Validate exactly one `state` and exactly one of `code` or `error`, with at most one `iss`. Check state, cookie, callback binding, phase, expiry, and issuer before any OAuth code exchange. Support the authorization code query response mode. Store only digests for browser and state values. Use `Cache-Control: no-store` and `Referrer-Policy: no-referrer` on browser responses. App and Corvo logging must omit OAuth paths containing launch tokens and callback query strings. The callback origin serves only the routes in this table.

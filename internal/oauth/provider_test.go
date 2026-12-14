@@ -41,13 +41,7 @@ func (r *changingResolver) LookupIPAddr(context.Context, string) ([]net.IPAddr, 
 	}
 	return []net.IPAddr{{IP: net.ParseIP("127.0.0.2")}}, nil
 }
-func TestReturnURLRequiresExactAllowlistAndPublicClientRejectsPrivateDNS(t *testing.T) {
-	if err := ValidateReturnURL("https://return.example/done", []string{"https://return.example/done"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := ValidateReturnURL("https://return.example/other", []string{"https://return.example/done"}); err == nil {
-		t.Fatal("accepted non-allowlisted return URL")
-	}
+func TestPublicClientRejectsPrivateDNS(t *testing.T) {
 	client := PublicHTTPSClient(staticResolver{{IP: net.ParseIP("8.8.8.8")}, {IP: net.ParseIP("127.0.0.1")}})
 	_, err := client.Transport.(*http.Transport).DialContext(context.Background(), "tcp", "provider.example:443")
 	if err == nil || !strings.Contains(err.Error(), "non-public") {

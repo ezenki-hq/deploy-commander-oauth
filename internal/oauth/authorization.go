@@ -30,7 +30,7 @@ type AuthorizationInput struct {
 	Scopes                     []string             `json:"scopes,omitempty"`
 	AuthorizationParameters    map[string]string    `json:"authorization_parameters,omitempty"`
 	ClientAuthenticationMethod ClientAuthentication `json:"client_authentication_method"`
-	ReturnURL                  string               `json:"return_url"`
+	ReturnURL                  string               `json:"return_url,omitempty"`
 	AutomaticRefresh           bool                 `json:"automatic_refresh,omitempty"`
 }
 type AuthorizationStart struct {
@@ -39,23 +39,26 @@ type AuthorizationStart struct {
 	CallbackURL      string    `json:"callback_url"`
 	ExpiresAt        time.Time `json:"expires_at"`
 }
+type AuthorizationAttempt struct {
+	AuthorizationID uuid.UUID `json:"authorization_id"`
+	Status          string    `json:"status"`
+	ExpiresAt       time.Time `json:"expires_at"`
+}
 type flowData struct {
 	Provider         ProviderConfig `json:"provider"`
-	ReturnURL        string         `json:"return_url"`
 	AutomaticRefresh bool           `json:"automatic_refresh"`
 	Verifier         string         `json:"verifier,omitempty"`
 	CallbackURL      string         `json:"callback_url"`
 	Binding          string         `json:"binding"`
 }
 type AuthorizationService struct {
-	Store             *storage.Store
-	EncryptionKey     []byte
-	PublicOrigin      string
-	AllowedReturnURLs []string
-	StateTTL          time.Duration
-	Now               func() time.Time
-	ExchangeProvider  func(context.Context, ProviderConfig, string, string, string) (*oauth2.Token, error)
-	RefreshProvider   func(context.Context, ProviderConfig, *oauth2.Token) (*oauth2.Token, error)
+	Store            *storage.Store
+	EncryptionKey    []byte
+	PublicOrigin     string
+	StateTTL         time.Duration
+	Now              func() time.Time
+	ExchangeProvider func(context.Context, ProviderConfig, string, string, string) (*oauth2.Token, error)
+	RefreshProvider  func(context.Context, ProviderConfig, *oauth2.Token) (*oauth2.Token, error)
 }
 
 var ErrNotFound = errors.New("not found")
@@ -66,7 +69,7 @@ func (s *AuthorizationService) Initiate(ctx context.Context, id Identity, in Aut
 	if err := ValidatePublicOrigin(s.PublicOrigin); err != nil {
 		return AuthorizationStart{}, err
 	}
-	if err := validateInput(in, s.AllowedReturnURLs); err != nil {
+	if err := validateInput(in); err != nil {
 		return AuthorizationStart{}, err
 	}
 	if s.StateTTL <= 0 {
@@ -84,7 +87,7 @@ func (s *AuthorizationService) Initiate(ctx context.Context, id Identity, in Aut
 	provider := ProviderConfig{ClientID: in.ClientID, ClientSecret: in.ClientSecret, AuthorizationURL: in.AuthorizationURL, TokenURL: in.TokenURL, RevocationURL: in.RevocationURL, Issuer: in.Issuer, Scopes: dedupe(in.Scopes), Parameters: in.AuthorizationParameters, Authentication: in.ClientAuthenticationMethod}
 	binding := callbackBinding(s.PublicOrigin, id, provider)
 	callback := strings.TrimRight(s.PublicOrigin, "/") + "/oauth/callback/return/" + binding
-	flow := flowData{Provider: provider, ReturnURL: in.ReturnURL, AutomaticRefresh: in.AutomaticRefresh, CallbackURL: callback, Binding: binding}
+	flow := flowData{Provider: provider, AutomaticRefresh: in.AutomaticRefresh, CallbackURL: callback, Binding: binding}
 	ciphertext, err := s.seal(id, attempt, "flow", flow)
 	if err != nil {
 		return AuthorizationStart{}, err
@@ -103,7 +106,7 @@ func (s *AuthorizationService) Initiate(ctx context.Context, id Identity, in Aut
 	return AuthorizationStart{AuthorizationID: attempt, AuthorizationURL: strings.TrimRight(s.PublicOrigin, "/") + "/oauth/callback/start/" + launch, CallbackURL: callback, ExpiresAt: expires}, nil
 }
 
-func validateInput(in AuthorizationInput, allowed []string) error {
+func validateInput(in AuthorizationInput) error {
 	if len(in.TokenName) < 1 || len(in.TokenName) > 128 || strings.TrimSpace(in.TokenName) != in.TokenName {
 		return errors.New("invalid token name")
 	}
@@ -114,9 +117,6 @@ func validateInput(in AuthorizationInput, allowed []string) error {
 	}
 	if len(in.ClientID) < 1 || len(in.ClientID) > 1024 {
 		return errors.New("invalid client ID")
-	}
-	if err := ValidateReturnURL(in.ReturnURL, allowed); err != nil {
-		return err
 	}
 	return ValidateProviderConfig(ProviderConfig{ClientID: in.ClientID, ClientSecret: in.ClientSecret, AuthorizationURL: in.AuthorizationURL, TokenURL: in.TokenURL, RevocationURL: in.RevocationURL, Issuer: in.Issuer, Scopes: in.Scopes, Parameters: in.AuthorizationParameters, Authentication: in.ClientAuthenticationMethod})
 }
@@ -183,9 +183,9 @@ func (s *AuthorizationService) Start(ctx context.Context, launch string) (provid
 	return auth, "oauth_browser_" + id.String(), browser, nil
 }
 
-func (s *AuthorizationService) Callback(ctx context.Context, binding, state, cookie, code, providerError, issuer string) (string, error) {
+func (s *AuthorizationService) Callback(ctx context.Context, binding, state, cookie, code, providerError, issuer string) (AuthorizationAttempt, error) {
 	if state == "" || (code == "") == (providerError == "") {
-		return "", ErrNotFound
+		return AuthorizationAttempt{}, ErrNotFound
 	}
 	if s.Now == nil {
 		s.Now = time.Now
@@ -199,24 +199,24 @@ func (s *AuthorizationService) Callback(ctx context.Context, binding, state, coo
 	var phase string
 	err := s.Store.Pool().QueryRow(ctx, `SELECT id,user_id,calling_manager_id,token_name,callback_url,flow_ciphertext,expires_at,phase FROM oauth_states WHERE state_digest=$1`, digest(state)).Scan(&id, &owner, &manager, &name, &callback, &encrypted, &expiry, &phase)
 	if err == pgx.ErrNoRows {
-		return "", ErrNotFound
+		return AuthorizationAttempt{}, ErrNotFound
 	}
 	if err != nil {
-		return "", err
+		return AuthorizationAttempt{}, err
 	}
 	if s.Now().After(expiry) {
-		return "", ErrExpired
+		return AuthorizationAttempt{}, ErrExpired
 	}
 	if phase != "browser_bound" {
-		return "", ErrAlreadyHandled
+		return AuthorizationAttempt{}, ErrAlreadyHandled
 	}
 	identity := Identity{UserID: owner, CallingManagerID: manager, TokenName: name}
 	var flow flowData
 	if err = s.open(identity, id, "flow", encrypted, &flow); err != nil {
-		return "", err
+		return AuthorizationAttempt{}, err
 	}
-	if flow.Binding != binding || flow.CallbackURL != callback || (flow.Provider.Issuer != "" && issuer != flow.Provider.Issuer) || ValidateReturnURL(flow.ReturnURL, s.AllowedReturnURLs) != nil {
-		return "", ErrNotFound
+	if flow.Binding != binding || flow.CallbackURL != callback || (flow.Provider.Issuer != "" && issuer != flow.Provider.Issuer) {
+		return AuthorizationAttempt{}, ErrNotFound
 	}
 	var claimed bool
 	err = s.Store.WithIdentityLock(ctx, identity, func(tx pgx.Tx) error {
@@ -225,14 +225,18 @@ func (s *AuthorizationService) Callback(ctx context.Context, binding, state, coo
 		return e
 	})
 	if err != nil {
-		return "", err
+		return AuthorizationAttempt{}, err
 	}
 	if !claimed {
-		return "", ErrAlreadyHandled
+		return AuthorizationAttempt{}, ErrAlreadyHandled
 	}
+	attempt := AuthorizationAttempt{AuthorizationID: id, ExpiresAt: expiry}
 	if providerError != "" {
-		_ = s.settle(ctx, id, "failed")
-		return flow.ReturnURL, nil
+		if err = s.settle(ctx, id, "denied"); err != nil {
+			return AuthorizationAttempt{}, err
+		}
+		attempt.Status = "denied"
+		return attempt, nil
 	}
 	exchange := s.ExchangeProvider
 	if exchange == nil {
@@ -240,13 +244,37 @@ func (s *AuthorizationService) Callback(ctx context.Context, binding, state, coo
 	}
 	token, exchangeErr := exchange(ctx, flow.Provider, callback, code, flow.Verifier)
 	if exchangeErr != nil {
-		_ = s.settle(ctx, id, "failed")
-		return "", exchangeErr
+		if err = s.settle(ctx, id, "failed"); err != nil {
+			return AuthorizationAttempt{}, err
+		}
+		attempt.Status = "failed"
+		return attempt, exchangeErr
 	}
 	if err = s.finalize(ctx, identity, id, flow, token); err != nil {
-		return "", err
+		return AuthorizationAttempt{}, err
 	}
-	return flow.ReturnURL, nil
+	attempt.Status = "succeeded"
+	return attempt, nil
+}
+
+func (s *AuthorizationService) Attempt(ctx context.Context, userID string, callingManagerID, authorizationID uuid.UUID) (AuthorizationAttempt, error) {
+	var attempt AuthorizationAttempt
+	var phase string
+	err := s.Store.Pool().QueryRow(ctx, `SELECT id,phase,expires_at FROM oauth_states WHERE id=$1 AND user_id=$2 AND calling_manager_id=$3`, authorizationID, userID, callingManagerID).Scan(&attempt.AuthorizationID, &phase, &attempt.ExpiresAt)
+	if err == pgx.ErrNoRows {
+		return AuthorizationAttempt{}, ErrNotFound
+	}
+	if err != nil {
+		return AuthorizationAttempt{}, err
+	}
+	if (phase == "pending" || phase == "browser_bound" || phase == "exchanging") && !time.Now().Before(attempt.ExpiresAt) {
+		attempt.Status = "expired"
+	} else if phase == "pending" || phase == "browser_bound" || phase == "exchanging" {
+		attempt.Status = "pending"
+	} else {
+		attempt.Status = phase
+	}
+	return attempt, nil
 }
 
 func (s *AuthorizationService) BrowserCookieName(ctx context.Context, state string) (string, error) {
@@ -349,7 +377,10 @@ func (s *AuthorizationService) finalize(ctx context.Context, id Identity, attemp
 }
 
 func (s *AuthorizationService) settle(ctx context.Context, id uuid.UUID, phase string) error {
-	_, err := s.Store.Pool().Exec(ctx, `UPDATE oauth_states SET phase=$2,launch_digest=NULL,browser_digest=NULL,flow_ciphertext=NULL,updated_at=now() WHERE id=$1 AND phase='exchanging'`, id, phase)
+	tag, err := s.Store.Pool().Exec(ctx, `UPDATE oauth_states SET phase=$2,launch_digest=NULL,state_digest=NULL,browser_digest=NULL,flow_ciphertext=NULL,updated_at=now() WHERE id=$1 AND phase='exchanging'`, id, phase)
+	if err == nil && tag.RowsAffected() != 1 {
+		return ErrAlreadyHandled
+	}
 	return err
 }
 func (s *AuthorizationService) seal(id Identity, generation uuid.UUID, field string, v any) ([]byte, error) {

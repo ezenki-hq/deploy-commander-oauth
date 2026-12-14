@@ -3,6 +3,7 @@ package oauth
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"net/url"
 	"os"
 	"strings"
@@ -13,6 +14,33 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/oauth2"
 )
+
+func TestAuthorizationInputDoesNotRequireOrValidateLegacyReturnURL(t *testing.T) {
+	in := AuthorizationInput{
+		TokenName:                  "calendar",
+		ClientID:                   "client",
+		AuthorizationURL:           "https://provider.example/authorize",
+		TokenURL:                   "https://provider.example/token",
+		ClientAuthenticationMethod: ClientNone,
+	}
+	if err := validateInput(in); err != nil {
+		t.Fatalf("return_url should be optional: %v", err)
+	}
+	in.ReturnURL = "not-a-url"
+	if err := validateInput(in); err != nil {
+		t.Fatalf("legacy return_url should be ignored: %v", err)
+	}
+}
+
+func TestLegacyEncryptedFlowJSONStillDecodes(t *testing.T) {
+	var flow flowData
+	if err := json.Unmarshal([]byte(`{"provider":{"client_id":"client"},"return_url":"https://consumer.example/complete","callback_url":"https://oauth.example/return","binding":"binding"}`), &flow); err != nil {
+		t.Fatal(err)
+	}
+	if flow.CallbackURL != "https://oauth.example/return" || flow.Binding != "binding" {
+		t.Fatalf("legacy flow was not preserved: %+v", flow)
+	}
+}
 
 func TestAuthorizationFlowAndCancellationPreserveExistingToken(t *testing.T) {
 	dsn := os.Getenv("TEST_DATABASE_URL")
@@ -33,7 +61,7 @@ func TestAuthorizationFlowAndCancellationPreserveExistingToken(t *testing.T) {
 		key[i] = byte(i + 1)
 	}
 	identity := Identity{UserID: "flow-user-" + uuid.NewString(), CallingManagerID: uuid.New(), TokenName: "provider"}
-	service := &AuthorizationService{Store: store, EncryptionKey: key, PublicOrigin: "https://oauth.example.test", AllowedReturnURLs: []string{"https://consumer.example.test/complete"}, StateTTL: 15 * time.Minute, ExchangeProvider: func(_ context.Context, _ ProviderConfig, redirect, code, verifier string) (*oauth2.Token, error) {
+	service := &AuthorizationService{Store: store, EncryptionKey: key, PublicOrigin: "https://oauth.example.test", StateTTL: 15 * time.Minute, ExchangeProvider: func(_ context.Context, _ ProviderConfig, redirect, code, verifier string) (*oauth2.Token, error) {
 		if redirect == "" || code != "code" || verifier == "" {
 			t.Fatalf("exchange inputs redirect=%q code=%q verifier=%q", redirect, code, verifier)
 		}
@@ -69,12 +97,12 @@ func TestAuthorizationFlowAndCancellationPreserveExistingToken(t *testing.T) {
 	if _, err = service.Callback(ctx, binding, state, cookieValue, "code", "", "https://wrong-issuer.example.test"); err != ErrNotFound {
 		t.Fatalf("issuer mismatch error=%v", err)
 	}
-	returnURL, err := service.Callback(ctx, binding, state, cookieValue, "code", "", in.Issuer)
+	result, err := service.Callback(ctx, binding, state, cookieValue, "code", "", in.Issuer)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if returnURL != in.ReturnURL {
-		t.Fatalf("return URL=%q", returnURL)
+	if result.Status != "succeeded" || result.AuthorizationID != start.AuthorizationID {
+		t.Fatalf("callback result=%+v", result)
 	}
 	rowID, err := store.Token(ctx, identity)
 	if err != nil || rowID != stableID {
@@ -135,8 +163,8 @@ func TestAuthorizationFlowAndCancellationPreserveExistingToken(t *testing.T) {
 	thirdURL, _ := url.Parse(thirdProvider)
 	thirdState := thirdURL.Query().Get("state")
 	thirdBinding := third.CallbackURL[strings.LastIndex(third.CallbackURL, "/")+1:]
-	if _, err = service.Callback(ctx, thirdBinding, thirdState, thirdCookie, "", "access_denied", in.Issuer); err != nil {
-		t.Fatal(err)
+	if result, callbackErr := service.Callback(ctx, thirdBinding, thirdState, thirdCookie, "", "access_denied", in.Issuer); callbackErr != nil || result.Status != "denied" {
+		t.Fatalf("denied callback result=%+v err=%v", result, callbackErr)
 	}
 	after, _ = store.Token(ctx, identity)
 	if after != stableID {
@@ -153,7 +181,6 @@ func TestOAuthStateExpiresBeforeLaunch(t *testing.T) {
 	_, service := lifecycleFixture(t)
 	identity := Identity{UserID: "expiry-" + uuid.NewString(), CallingManagerID: uuid.New(), TokenName: "provider"}
 	in := AuthorizationInput{TokenName: identity.TokenName, ClientID: "client", ClientSecret: "secret", AuthorizationURL: "https://provider.example/authorize", TokenURL: "https://provider.example/token", ClientAuthenticationMethod: ClientSecretBasic, ReturnURL: "https://consumer.example/return"}
-	service.AllowedReturnURLs = []string{in.ReturnURL}
 	service.StateTTL = time.Minute
 	base := time.Now().UTC()
 	service.Now = func() time.Time { return base }
