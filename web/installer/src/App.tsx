@@ -170,9 +170,13 @@ export function App() {
   };
 
   if (!runtime)
-    return <main className="mx-auto max-w-3xl p-8">Connecting to Deploy Commander…</main>;
+    return (
+      <main className="installer-loading mx-auto max-w-3xl p-8">
+        Connecting to Deploy Commander…
+      </main>
+    );
   if (runtime.error)
-    return <main className="mx-auto max-w-3xl p-8 text-red-700">{runtime.error}</main>;
+    return <main className="installer-error mx-auto max-w-3xl p-8">{runtime.error}</main>;
 
   const corvo = corvoSettings(
     runtime.managerId,
@@ -183,26 +187,28 @@ export function App() {
   const commanderOptions = commanderConnectionOptions(extensionPort);
 
   return (
-    <main className="mx-auto max-w-4xl space-y-8 p-6 text-slate-900 md:p-10">
+    <main className="installer-page mx-auto max-w-4xl space-y-8 p-6 md:p-10">
       <header>
-        <p className="text-sm font-semibold uppercase tracking-wide text-indigo-700">
+        <p className="installer-eyebrow text-sm font-semibold uppercase tracking-wide">
           Deploy Commander
         </p>
         <h1 className="mt-2 text-3xl font-bold">Set up OAuth Manager</h1>
-        <p className="mt-3 max-w-2xl text-slate-600">
+        <p className="installer-description mt-3 max-w-2xl">
           Connect the extension endpoint and approve a stable HTTPS callback route through Corvo.
         </p>
       </header>
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <h2 className="text-xl font-semibold">1. Commander extension connection</h2>
-        <p className="my-3 text-sm text-slate-600">
+        <p className="installer-section-description my-3 text-sm">
           The connection registers OAuth commands at extension port {extensionPort}.
         </p>
-        <CommanderConnectionBlock
-          wire={runtime.wire}
-          options={commanderOptions}
-          onApproved={handleApproved}
-        />
+        <div data-dcmsdk-theme="light">
+          <CommanderConnectionBlock
+            wire={runtime.wire}
+            options={commanderOptions}
+            onApproved={handleApproved}
+          />
+        </div>
         {saved.commanderConnectionId && (
           <p className="mt-3 text-sm text-emerald-700">
             Approved connection {saved.commanderConnectionId}
@@ -211,7 +217,7 @@ export function App() {
       </section>
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <h2 className="text-xl font-semibold">2. Public Corvo callback</h2>
-        <p className="my-3 text-sm text-slate-600">
+        <p className="installer-section-description my-3 text-sm">
           Corvo selects the base domain. The manager UUID is the exact host label; only OAuth
           callback paths reach port {callbackPort}.
         </p>
@@ -264,11 +270,11 @@ export function App() {
           >
             {busy ? "Submitting…" : "Deploy OAuth Manager"}
           </button>
-          <span role="status" className="text-sm text-slate-700">
+          <span role="status" className="text-sm text-slate-800">
             {message}
           </span>
         </div>
-        <p className="mt-4 text-xs text-slate-500">
+        <p className="mt-4 text-xs text-slate-600">
           Application image and standard Deploy Commander runner are release-managed defaults. Ports
           are private container listeners; Corvo exposes only the callback listener.
         </p>
